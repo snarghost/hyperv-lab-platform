@@ -1,0 +1,23 @@
+# EditorConfig : https://editorconfig.org
+# Les fins de ligne déclarées ici reprennent celles de .gitattributes.
+root = true
+
+[*]
+charset = utf-8
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 2
+
+# Scripts PowerShell : UTF-8 avec BOM et CRLF (ADR-003)
+[*.{ps1,psm1,psd1}]
+charset = utf-8-bom
+end_of_line = crlf
+indent_size = 4
+
+[*.{md,json,yml,sh,svg}]
+end_of_line = lf
+
+# En Markdown, deux espaces en fin de ligne forcent un retour à la ligne
+[*.md]
+trim_trailing_whitespace = false
