@@ -1,30 +1,101 @@
 # hyperv-lab-platform
-> Plateforme de virtualisation Hyper-V qui héberge le SI (système d'information) de Kerlab, une entreprise fictive : réseau virtuel segmenté, images de référence et déploiement des VM (machines virtuelles) par PowerShell.
+> Plateforme de virtualisation Hyper-V qui héberge le système d'information de Kerlab (entreprise fictive) : hôte durci et vérifiable, puis réseau virtuel segmenté, images de référence et déploiement des VM par du code.
 
-**Version :** en réalisation (v1) · **Technologies :** Hyper-V, PowerShell, Windows Server 2025, Ubuntu Server 24.04 LTS (Long Term Support)
+**Version :** v1.0.0 en cours de réalisation · **Statut :** hôte Hyper-V en place et vérifié · **Technologies :** Hyper-V (Windows 11 Pro 26H2), PowerShell 5.1 et 7.6 LTS, NTFS, Git
 
 ## Contexte
-Kerlab est une PME (petite ou moyenne entreprise) fictive d'environ 80 salariés, avec un siège et une agence. Ce projet fournit le socle de virtualisation sur lequel reposent les autres briques de son SI : réseau, annuaire, supervision et sécurité.
+Kerlab a besoin d'une plateforme pour héberger ses serveurs : contrôleurs de domaine, pare-feu, supervision, détection. Elle doit tourner sur un seul poste physique, rester reproductible et suivre les pratiques d'exploitation d'une entreprise : moindre privilège, relevés avant et après chaque modification, retour arrière prévu, contrôle de conformité automatisé.
 
-## Périmètre de la v1
-- Hyper-V installé et paramétré : chemins standardisés des VM et des disques.
-- Réseau virtuel segmenté : commutateurs, NAT (Network Address Translation) dédié, VLAN (Virtual LAN), plan d'adressage Kerlab.
-- Images de référence Windows Server 2025 et Ubuntu Server 24.04.
-- Déploiement des VM en une commande, à partir d'un inventaire, de façon idempotente.
-- Exploitation : points de contrôle, export et import, mesure des ressources, mises à jour.
-- Validation automatisée par des tests Pester.
+Périmètre de la v1 :
+- l'hôte Hyper-V : activation, stockage, permissions, poste d'administration (**réalisé**) ;
+- une première VM, le réseau virtuel Kerlab, les images de référence, le déploiement par code et l'exploitation courante (**à venir**).
+
+## Architecture
+
+| Composant | Rôle | Technologie, version | Emplacement |
+|---|---|---|---|
+| Hôte | Hyperviseur de type 1, partition racine | Windows 11 Pro 26H2 (build 26300), Hyper-V | Poste physique, 12 processeurs logiques, 24 Go de RAM |
+| Stockage des VM | Configurations, disques virtuels, points de contrôle | SSD NVMe, NTFS | `C:\Hyper-V\VMs\<nom-vm>\` |
+| Stockage froid | Images ISO, exports et sauvegardes | Disque dur SATA, NTFS | `D:\Hyper-V\ISO\`, `D:\Hyper-V\Exports\` |
+| Administration | Scripts et contrôle de conformité | PowerShell 5.1 et 7.6 LTS, VS Code | Dépôt `scripts/` |
+
+Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont sur un autre disque physique que les VM.
+
+## Réalisations
+- Mise à jour de l'hôte vers une version de Windows supportée (26H2) **avant** l'activation de Hyper-V.
+- Activation de Hyper-V par PowerShell, avec relevés avant et après, en conservant WSL2, la sécurité basée sur la virtualisation (VBS) et WHP (Windows Hypervisor Platform).
+- Stockage hiérarchisé sur deux disques physiques, avec un seuil d'espace libre de 70 Go sur le volume des VM.
+- Durcissement NTFS des dossiers Hyper-V : héritage coupé, trois groupes en contrôle total désignés par leur SID, aucun accès sans élévation.
+- Script de conformité de l'hôte (11 contrôles en lecture seule), compatible PowerShell 5.1 et 7.6. Dès sa mise en service, il a détecté une dérive des permissions, corrigée selon le runbook de dépannage.
+- Normalisation du dépôt : fins de ligne (`.gitattributes`), encodage UTF-8 avec BOM pour PowerShell (`.editorconfig`, `.vscode/settings.json`), PowerShell 7.6 LTS épinglé sur le poste d'administration.
+
+## Compétences mises en œuvre
+- **Virtualisation :** architecture d'un hyperviseur de type 1, partitions racine et enfant, coexistence avec WSL2 et VBS, paramètres de l'hôte Hyper-V.
+- **Systèmes Windows :** fonctionnalités optionnelles, CIM, services, gestion du stockage, cycle de support des versions.
+- **Sécurité :** moindre privilège, ACL NTFS par SID, jeton filtré et élévation, détection et correction d'une dérive de configuration.
+- **Automatisation :** PowerShell compatible 5.1 et 7, contrôles de conformité renvoyant des objets et un code de sortie, aide intégrée.
+- **Exploitation :** relevés avant et après, sauvegarde avant modification, retour arrière, runbooks, décisions tracées par ADR.
 
 ## Choix techniques
-- [ADR-001 — Emplacement du dépôt et exécution des scripts PowerShell sous Windows](docs/decisions/ADR-001-emplacement-du-depot.md)
+| Décision | Résumé | ADR |
+|---|---|---|
+| Emplacement du dépôt | Sous Windows (`C:\projets`), là où les scripts s'exécutent, géré avec Git pour Windows | ADR-001, [docs/decisions/](docs/decisions/) |
+| Stockage des VM | Données chaudes sur SSD, ISO et exports sur un autre disque physique | ADR-002, [docs/decisions/](docs/decisions/) |
+| Scripts PowerShell | Écrits pour 5.1, compatibles 7.6 LTS, en UTF-8 avec BOM | ADR-003, [docs/decisions/](docs/decisions/) |
+| Permissions des dossiers | Héritage coupé, trois groupes par SID, pas d'ACE nominative | [ADR-004](docs/decisions/ADR-004-permissions-dossiers-hyperv.md) |
+
+## Validation
+Depuis la racine du dépôt, dans une session élevée :
+```powershell
+.\scripts\Test-KerlabHost.ps1 ; $LASTEXITCODE
+```
+**Résultat attendu :** 11 contrôles `OK` et le code de sortie `0`. Les contrôles portent sur la version de Windows, l'hyperviseur, les fonctionnalités Hyper-V, le service `vmms`, les chemins par défaut, l'arborescence, les permissions des deux racines et l'espace libre.
+
+Le script ne modifie rien. Il renvoie un objet par contrôle (`Controle`, `Attendu`, `Observe`, `Statut`), exploitable par un pipeline, un test ou un outil de supervision. Exemples d'utilisation : `Get-Help .\scripts\Test-KerlabHost.ps1 -Examples`.
+
+## Déploiement
+Prérequis et étapes : [runbook d'installation de l'hôte](docs/runbooks/installation-hote-hyperv.md).
+
+## Exploitation
+- [Dépannage des ACL des dossiers Hyper-V](docs/runbooks/depannage-acl-dossiers-hyperv.md)
+- Sauvegarde, restauration, points de contrôle et mises à jour : à venir avec le jalon d'exploitation.
 
 ## Structure du dépôt
 ```
 hyperv-lab-platform/
+├── README.md
+├── LICENSE
 ├── docs/
-│   └── decisions/   # décisions d'architecture (ADR)
-├── .gitattributes   # fins de ligne par type de fichier
-└── .gitignore       # secrets et fichiers de VM exclus
+│   ├── decisions/       # ADR-001 à ADR-004
+│   └── runbooks/        # installation de l'hôte, dépannage des ACL
+├── scripts/
+│   └── Test-KerlabHost.ps1
+├── .vscode/settings.json
+├── .editorconfig
+├── .gitattributes
+└── .gitignore
 ```
 
-## Licence
-[MIT](LICENSE)
+## Écarts entre le lab et la production
+Le lab reproduit les pratiques de production quand elles coûtent peu. Les écarts suivants sont assumés :
+
+| Lab | Production |
+|---|---|
+| Hôte Windows 11 Pro, avec interface graphique et Gestionnaire Hyper-V | Windows Server en installation Core, sans interface graphique |
+| Administration locale, sur l'hôte | Administration à distance depuis un poste d'administration dédié |
+| Un seul hôte, sans cluster | Cluster de basculement, Live Migration avant les mises à jour |
+| Système et VM sur le même disque physique | Volumes dédiés aux VM, stockage partagé (SAN ou iSCSI) |
+| Sauvegardes sur la même machine | Règle 3-2-1 : trois copies, deux supports, une hors site |
+| Un seul administrateur : durcissement NTFS surtout préventif | Plusieurs administrateurs, groupes dédiés, modèle en tiers |
+| Chiffrement BitLocker de l'hôte non vérifié | Volumes chiffrés, clés de récupération sous séquestre |
+| Contrôle de conformité lancé à la main | Contrôle planifié et remonté dans la supervision |
+| Pas d'intégration continue sur les scripts | Analyse statique (PSScriptAnalyzer) et tests à chaque modification |
+
+## Limites et évolutions
+- **v1 (en cours) :** première VM, réseau virtuel Kerlab, images de référence Windows Server 2025 et Ubuntu Server, déploiement des VM par du code, exploitation (points de contrôle, exports), tests Pester.
+- **v2 :** cluster de basculement Hyper-V imbriqué (deux hôtes, cible iSCSI, Live Migration).
+- **v3 :** images reproductibles construites avec Packer.
+
+## Projets liés
+- [skills-lab](https://github.com/snarghost/skills-lab) : portfolio et fiches de révision.
+- Réseau multi-sites (multisite-network-opnsense), identité et services Windows (active-directory-infrastructure), supervision (monitoring-zabbix) : à venir, hébergés sur cette plateforme.
