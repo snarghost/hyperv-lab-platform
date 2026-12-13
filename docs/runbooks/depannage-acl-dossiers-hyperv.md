@@ -27,7 +27,14 @@ icacls D:\Hyper-V /T /C | Select-String '<compte>'    # occurrences d'un compte 
 ```
 Lecture :
 - une ligne **sans** `(I)` est une ACE explicite ; une ligne avec `(I)` est héritée de la racine et disparaît avec elle ;
-- sous `C:\Hyper-V\VMs`, les ACE `NT VIRTUAL MACHINE\<GUID>` sur les fichiers d'une VM sont **légitimes** : ne pas les supprimer.
+- sous `C:\Hyper-V\VMs`, Hyper-V pose lui-même des ACE explicites. Elles sont **légitimes** et ne doivent pas être supprimées :
+
+| Emplacement | ACE posées par Hyper-V | Moment |
+|---|---|---|
+| Dossier d'une VM (`C:\Hyper-V\VMs\<NOM-VM>`) | un SID de capacité `S-1-15-3-1024-…` (affiché sans nom) ; `CREATEUR PROPRIETAIRE` ; `NT VIRTUAL MACHINE\Virtual Machines` (lecture et création de fichiers, sans contrôle total) | création de la VM |
+| Disque d'une VM (`*.vhdx`) | `NT VIRTUAL MACHINE\<GUID de la VM>:(R,W)` et le même SID de capacité en `(R,W)` | rattachement du disque par Hyper-V |
+
+Le GUID du compte virtuel est l'identifiant de la VM : `(Get-VM <NOM-VM>).VMId`.
 
 ### 3. Causes et résolution
 | Constat | Cause probable | Résolution |
@@ -78,4 +85,6 @@ On restaure depuis le dossier **parent** de celui qui a été sauvegardé.
 |---|---|---|---|
 | `icacls` : accès refusé | Titre de la fenêtre, `IsInRole(Administrator)` | Session non élevée | Relancer la console en administrateur |
 | VM « accès refusé » au démarrage après correction | `icacls <fichier>.vhdx` | ACE du compte virtuel de la VM supprimée par erreur | Retour arrière, ou rattacher le disque par Hyper-V (`Add-VMHardDiskDrive`) |
+| VM « accès refusé » au démarrage d'un disque copié | `icacls <fichier>.vhdx` : aucune ACE `NT VIRTUAL MACHINE\<GUID>` | Disque copié à la main : il n'a que les ACE héritées | Rattacher le disque par Hyper-V (`Add-VMHardDiskDrive`), qui pose l'ACE |
+| SID `S-1-15-3-1024-…` inconnu dans un dossier de VM | `icacls` sur le dossier de la VM | ACE de capacité posée par Hyper-V à la création de la VM | Aucune : ACE légitime, à conserver |
 | `Test-KerlabHost.ps1` toujours en KO | `Format-List` de nouveau | Une autre cause du tableau de l'étape 3 | Traiter la cause correspondante |
