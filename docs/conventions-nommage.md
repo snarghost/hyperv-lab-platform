@@ -1,0 +1,37 @@
+# Conventions de nommage
+Règles communes à toutes les machines virtuelles de Kerlab. Elles rendent l'inventaire, les scripts et la supervision prévisibles. Aucun secret n'est décrit ici.
+
+## Machines virtuelles
+**Format :** `KER-<RÔLE><NN>`, en majuscules.
+- `KER` : préfixe de l'organisation ;
+- `<RÔLE>` : deux à quatre lettres qui décrivent la fonction ;
+- `<NN>` : numéro d'instance sur deux chiffres, à partir de `01`.
+
+| Rôle | Fonction | Exemple |
+|---|---|---|
+| `TST` | VM d'essai, non pérenne | `KER-TST01` |
+| `DC` | Contrôleur de domaine | `KER-DC01`, `KER-DC02` |
+| `FW` | Pare-feu et routeur | `KER-FW01` |
+| `FS` | Serveur de fichiers | `KER-FS01` |
+| `MON` | Supervision | `KER-MON01` |
+| `SIEM` | Collecte et détection | `KER-SIEM01` |
+| `ADM` | Poste d'administration | `KER-ADM01` |
+
+Un nouveau rôle s'ajoute à ce tableau avant la création de la première VM qui le porte.
+
+## Noms d'hôte
+- Le nom d'hôte du système invité est le nom de la VM **en minuscules** : `KER-TST01` → `ker-tst01`.
+- Une fois le domaine en place : nom complet `<hôte>.ad.kerlab.internal` (le TLD `.internal` est réservé à l'usage privé).
+
+## Fichiers des VM (voir ADR-002)
+| Élément | Emplacement |
+|---|---|
+| Dossier de la VM | `C:\Hyper-V\VMs\<NOM-VM>\` (créé par `New-VM -Path C:\Hyper-V\VMs`) |
+| Disque système | `C:\Hyper-V\VMs\<NOM-VM>\Virtual Hard Disks\<NOM-VM>-os.vhdx` |
+| Disque de données | `C:\Hyper-V\VMs\<NOM-VM>\Virtual Hard Disks\<NOM-VM>-data<NN>.vhdx` |
+| Images d'installation | `D:\Hyper-V\ISO\`, nom d'origine de l'éditeur conservé |
+| Exports | `D:\Hyper-V\Exports\<NOM-VM>\<AAAA-MM-JJ>\` |
+
+## Comptes
+- **Administration :** un compte **nominatif**, distinct d'un futur compte utilisateur, au format `adm-<initiales>` (par exemple `adm-zz`). Pas d'utilisation directe de `root` ni du compte Administrateur intégré.
+- **Secrets :** aucun mot de passe, clé privée ou jeton dans ce dépôt. Le choix retenu pour le lab et la pratique de production sont décrits dans la section « Écarts » du [README](../README.md).
