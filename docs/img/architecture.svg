@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="610" viewBox="0 0 960 610" font-family="Segoe UI, Helvetica, Arial, sans-serif" role="img" aria-labelledby="titre desc">
+  <title id="titre">Architecture de la plateforme Hyper-V de Kerlab</title>
+  <desc id="desc">Hôte Hyper-V relié à Internet par sa carte Wi-Fi ; NAT WinNAT Kerlab-NAT sur 10.10.0.0/16 ; carte vEthernet de l'hôte en 10.10.10.1/24, accès VLAN 10 ; commutateur interne Kerlab-LAN ; VM KER-TST01 en 10.10.10.10/24, accès VLAN 10 ; VLAN 20, 30 et 90 réservés au futur pare-feu.</desc>
+  <defs>
+    <marker id="fleche" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#5f6b7a"/>
+    </marker>
+  </defs>
+  <rect width="960" height="610" fill="#ffffff"/>
+  <text x="30" y="36" font-size="18" font-weight="600" fill="#1f2933">hyperv-lab-platform — architecture (v1)</text>
+
+  <rect x="380" y="56" width="200" height="44" rx="8" fill="#eef2f7" stroke="#5f6b7a"/>
+  <text x="480" y="83" font-size="14" text-anchor="middle" fill="#1f2933">Internet</text>
+  <line x1="480" y1="100" x2="480" y2="128" stroke="#5f6b7a" stroke-width="1.5" marker-end="url(#fleche)"/>
+  <rect x="330" y="130" width="300" height="44" rx="8" fill="#eef2f7" stroke="#5f6b7a"/>
+  <text x="480" y="157" font-size="14" text-anchor="middle" fill="#1f2933">Réseau local de l'hôte (Wi-Fi)</text>
+
+  <rect x="30" y="196" width="900" height="394" rx="14" fill="#f7f8fa" stroke="#9aa5b1" stroke-dasharray="6 4"/>
+  <text x="50" y="222" font-size="14" font-weight="600" fill="#1f2933">Hôte Hyper-V — Windows 11 Pro 26H2 (partition racine)</text>
+
+  <line x1="480" y1="174" x2="480" y2="238" stroke="#5f6b7a" stroke-width="1.5" marker-end="url(#fleche)"/>
+  <rect x="355" y="240" width="250" height="44" rx="8" fill="#ffffff" stroke="#5f6b7a"/>
+  <text x="480" y="267" font-size="13" text-anchor="middle" fill="#1f2933">Carte Wi-Fi — route par défaut</text>
+
+  <line x1="480" y1="284" x2="480" y2="308" stroke="#5f6b7a" stroke-width="1.5" marker-start="url(#fleche)"/>
+  <rect x="355" y="310" width="250" height="52" rx="8" fill="#e6f0fb" stroke="#2f6fb3"/>
+  <text x="480" y="331" font-size="13" font-weight="600" text-anchor="middle" fill="#163e66">Kerlab-NAT (WinNAT)</text>
+  <text x="480" y="350" font-size="12" text-anchor="middle" fill="#2f6fb3">10.10.0.0/16</text>
+
+  <line x1="480" y1="362" x2="480" y2="384" stroke="#5f6b7a" stroke-width="1.5" marker-start="url(#fleche)"/>
+  <rect x="355" y="386" width="250" height="52" rx="8" fill="#e6f0fb" stroke="#2f6fb3"/>
+  <text x="480" y="407" font-size="13" font-weight="600" text-anchor="middle" fill="#163e66">vEthernet (Kerlab-LAN)</text>
+  <text x="480" y="426" font-size="12" text-anchor="middle" fill="#2f6fb3">10.10.10.1/24 · accès VLAN 10 · passerelle</text>
+
+  <rect x="50" y="240" width="270" height="118" rx="8" fill="#ffffff" stroke="#9aa5b1"/>
+  <text x="66" y="264" font-size="13" font-weight="600" fill="#1f2933">Stockage (ADR-002)</text>
+  <text x="66" y="290" font-size="12" fill="#3e4c59">C:\Hyper-V\VMs — SSD NVMe</text>
+  <text x="66" y="308" font-size="12" fill="#3e4c59">configurations, disques des VM</text>
+  <text x="66" y="332" font-size="12" fill="#3e4c59">D:\Hyper-V\ISO, Exports — disque dur</text>
+
+  <rect x="640" y="240" width="270" height="118" rx="8" fill="#ffffff" stroke="#9aa5b1"/>
+  <text x="656" y="264" font-size="13" font-weight="600" fill="#1f2933">Administration (scripts/)</text>
+  <text x="656" y="288" font-size="12" fill="#3e4c59">Test-KerlabHost.ps1 : conformité</text>
+  <text x="656" y="305" font-size="12" fill="#3e4c59">de l'hôte, lecture seule</text>
+  <text x="656" y="329" font-size="12" fill="#3e4c59">Set-KerlabNetwork.ps1 : réseau</text>
+  <text x="656" y="346" font-size="12" fill="#3e4c59">virtuel, idempotent</text>
+
+  <line x1="480" y1="438" x2="480" y2="462" stroke="#5f6b7a" stroke-width="1.5" marker-end="url(#fleche)"/>
+  <rect x="50" y="464" width="860" height="36" rx="6" fill="#dcebf9" stroke="#2f6fb3"/>
+  <text x="480" y="487" font-size="13" font-weight="600" text-anchor="middle" fill="#163e66">Commutateur interne Kerlab-LAN — VLAN 10, 20, 30, 90</text>
+
+  <line x1="200" y1="500" x2="200" y2="520" stroke="#5f6b7a" stroke-width="1.5" marker-end="url(#fleche)"/>
+  <rect x="70" y="522" width="260" height="56" rx="8" fill="#e8f5ec" stroke="#2f8a4f"/>
+  <text x="200" y="545" font-size="13" font-weight="600" text-anchor="middle" fill="#1d5a33">KER-TST01 · 10.10.10.10/24</text>
+  <text x="200" y="565" font-size="12" text-anchor="middle" fill="#2f8a4f">Ubuntu 26.04 · accès VLAN 10</text>
+
+  <line x1="485" y1="500" x2="485" y2="520" stroke="#9aa5b1" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#fleche)"/>
+  <rect x="355" y="522" width="260" height="56" rx="8" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+  <text x="485" y="545" font-size="13" font-weight="600" text-anchor="middle" fill="#3e4c59">VLAN 20, 30, 90</text>
+  <text x="485" y="565" font-size="12" text-anchor="middle" fill="#616e7c">réservés, sans passerelle</text>
+
+  <line x1="770" y1="500" x2="770" y2="520" stroke="#9aa5b1" stroke-width="1.5" stroke-dasharray="4 3" marker-end="url(#fleche)"/>
+  <rect x="640" y="522" width="260" height="56" rx="8" fill="#ffffff" stroke="#9aa5b1" stroke-dasharray="5 4"/>
+  <text x="770" y="545" font-size="13" font-weight="600" text-anchor="middle" fill="#3e4c59">Pare-feu (à venir), trunk</text>
+  <text x="770" y="565" font-size="12" text-anchor="middle" fill="#616e7c">routage et filtrage entre VLAN</text>
+</svg>

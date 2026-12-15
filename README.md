@@ -1,7 +1,7 @@
 # hyperv-lab-platform
 > Plateforme de virtualisation Hyper-V qui héberge le système d'information de Kerlab (entreprise fictive) : hôte durci et vérifiable, puis réseau virtuel segmenté, images de référence et déploiement des VM par du code.
 
-**Version :** v1.0.0 en cours de réalisation · **Statut :** hôte Hyper-V vérifié, première VM Linux en service · **Technologies :** Hyper-V (Windows 11 Pro 26H2), Ubuntu Server 26.04 LTS, PowerShell 5.1 et 7.6 LTS, NTFS, Git
+**Version :** v1.0.0 en cours de réalisation · **Statut :** hôte Hyper-V vérifié, réseau virtuel segmenté en place, première VM Linux en service · **Technologies :** Hyper-V (Windows 11 Pro 26H2), WinNAT, VLAN 802.1Q, Ubuntu Server 26.04 LTS, PowerShell 5.1 et 7.6 LTS, NTFS, Git
 
 ## Contexte
 Kerlab a besoin d'une plateforme pour héberger ses serveurs : contrôleurs de domaine, pare-feu, supervision, détection. Elle doit tourner sur un seul poste physique, rester reproductible et suivre les pratiques d'exploitation d'une entreprise : moindre privilège, relevés avant et après chaque modification, retour arrière prévu, contrôle de conformité automatisé.
@@ -9,9 +9,11 @@ Kerlab a besoin d'une plateforme pour héberger ses serveurs : contrôleurs de d
 Périmètre de la v1 :
 - l'hôte Hyper-V : activation, stockage, permissions, poste d'administration (**réalisé**) ;
 - une première VM Linux conforme au standard de la plateforme (**réalisé**) ;
-- le réseau virtuel Kerlab, les images de référence, le déploiement par code et l'exploitation courante (**à venir**).
+- le réseau virtuel Kerlab : commutateur interne, NAT, plan d'adressage, VLAN, protection des cartes réseau, mise en conformité par script (**réalisé**) ;
+- les images de référence, le déploiement par code et l'exploitation courante (**à venir**).
 
 ## Architecture
+![Architecture de la plateforme](docs/img/architecture.svg)
 
 | Composant | Rôle | Technologie, version | Emplacement |
 |---|---|---|---|
@@ -19,6 +21,8 @@ Périmètre de la v1 :
 | Stockage des VM | Configurations, disques virtuels, points de contrôle | SSD NVMe, NTFS | `C:\Hyper-V\VMs\<nom-vm>\` |
 | Stockage froid | Images ISO, exports et sauvegardes | Disque dur SATA, NTFS | `D:\Hyper-V\ISO\`, `D:\Hyper-V\Exports\` |
 | Administration | Scripts et contrôle de conformité | PowerShell 5.1 et 7.6 LTS, VS Code | Dépôt `scripts/` |
+| Réseau virtuel | Commutateur interne du siège, segmenté par VLAN | Commutateur Hyper-V `Kerlab-LAN`, VLAN 802.1Q | Hôte ; [plan d'adressage](docs/plan-adressage.md) |
+| Sortie Internet | Traduction d'adresses des VM du siège, passerelle provisoire du VLAN des serveurs | WinNAT `Kerlab-NAT` (`10.10.0.0/16`), carte `vEthernet (Kerlab-LAN)` en `10.10.10.1/24` | Hôte |
 | VM Linux (standard) | Serveurs Linux de Kerlab | Ubuntu Server 26.04 LTS, génération 2, Secure Boot, VHDX dynamique, mémoire dynamique | `C:\Hyper-V\VMs\KER-<RÔLE><NN>\` |
 
 Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont sur un autre disque physique que les VM.
@@ -30,15 +34,20 @@ Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont
 - Durcissement NTFS des dossiers Hyper-V : héritage coupé, trois groupes en contrôle total désignés par leur SID, aucun accès sans élévation.
 - Script de conformité de l'hôte (11 contrôles en lecture seule), compatible PowerShell 5.1 et 7.6. Dès sa mise en service, il a détecté une dérive des permissions, corrigée selon le runbook de dépannage.
 - Première VM Linux (Ubuntu Server 26.04 LTS) selon un standard documenté : génération 2 avec Secure Boot (modèle d'autorité UEFI tierce, vérifié par un test négatif avec le modèle Windows), VHDX dynamique à blocs de 1 Mo, mémoire dynamique (environ 1 Go rendu à l'hôte au repos), services d'intégration vérifiés, arrêt propre, administration en SSH.
+- Réseau virtuel isolé du réseau local de l'hôte : commutateur interne, NAT dédié, plan d'adressage par VLAN (`10.10.<VLAN>.0/24`), sortie Internet et résolution de noms prouvées depuis la VM.
+- VLAN vérifiés en accès et en trunk : panne provoquée quand un seul bout du lien est configuré, sous-interface 802.1Q dans une VM, étiquettes observées par capture.
+- Profil de protection des cartes réseau des VM (usurpation MAC refusée, DHCP Guard et Router Guard activés), vérifié par un test d'usurpation depuis une interface `macvlan`.
+- Script de mise en conformité du réseau, idempotent : simulation (`-WhatIf`), correction des seules dérives, confirmation des actions destructrices, arrêt sur un élément qui ne lui appartient pas ; testé sur des dérives provoquées.
 - Image d'installation vérifiée avant usage : signature GPG de la liste d'empreintes, empreinte de la clé contrôlée par une source indépendante, empreinte SHA256 de l'image.
 - Normalisation du dépôt : fins de ligne (`.gitattributes`), encodage UTF-8 avec BOM pour PowerShell (`.editorconfig`, `.vscode/settings.json`), PowerShell 7.6 LTS épinglé sur le poste d'administration.
 
 ## Compétences mises en œuvre
 - **Virtualisation :** architecture d'un hyperviseur de type 1, partitions racine et enfant, coexistence avec WSL2 et VBS, paramètres de l'hôte Hyper-V, VM de génération 2 (UEFI, Secure Boot), types de disques virtuels, mémoire dynamique, services d'intégration.
-- **Systèmes Linux :** installation d'Ubuntu Server, pilotes Hyper-V du noyau, administration en SSH.
+- **Réseau :** commutateurs virtuels (externe, interne, privé), NAT, plan d'adressage, VLAN 802.1Q en accès et en trunk, sous-interfaces, ARP et diagnostic de niveau 2.
+- **Systèmes Linux :** installation d'Ubuntu Server, pilotes Hyper-V du noyau, configuration réseau avec netplan, espaces de noms réseau, administration en SSH.
 - **Systèmes Windows :** fonctionnalités optionnelles, CIM, services, gestion du stockage, cycle de support des versions.
-- **Sécurité :** moindre privilège, ACL NTFS par SID, jeton filtré et élévation, détection et correction d'une dérive de configuration, chaîne de confiance (signature GPG, empreintes, Secure Boot), comptes virtuels des VM.
-- **Automatisation :** PowerShell compatible 5.1 et 7, contrôles de conformité renvoyant des objets et un code de sortie, aide intégrée.
+- **Sécurité :** sécurité de niveau 2 (usurpation MAC, DHCP et routeurs pirates, limites face à l'empoisonnement ARP), moindre privilège, ACL NTFS par SID, jeton filtré et élévation, détection et correction d'une dérive de configuration, chaîne de confiance (signature GPG, empreintes, Secure Boot), comptes virtuels des VM.
+- **Automatisation :** PowerShell compatible 5.1 et 7, contrôles de conformité renvoyant des objets et un code de sortie, scripts idempotents avec `-WhatIf` et confirmation, aide intégrée.
 - **Exploitation :** relevés avant et après, sauvegarde avant modification, retour arrière, runbooks, décisions tracées par ADR.
 
 ## Choix techniques
@@ -49,6 +58,8 @@ Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont
 | Scripts PowerShell | Écrits pour 5.1, compatibles 7.6 LTS, en UTF-8 avec BOM | [ADR-003](docs/decisions/ADR-003-scripts-powershell.md) |
 | Permissions des dossiers | Héritage coupé, trois groupes par SID, pas d'ACE nominative | [ADR-004](docs/decisions/ADR-004-permissions-dossiers-hyperv.md) |
 | Version d'Ubuntu Server | 26.04 LTS (support jusqu'en 2031), repli en 24.04 si un agent l'exige | [ADR-005](docs/decisions/ADR-005-version-ubuntu-server.md) |
+| Réseau virtuel | Commutateur interne et NAT dédié, hôte passerelle provisoire en accès VLAN 10, profil de protection des cartes | [ADR-006](docs/decisions/ADR-006-reseau-virtuel-kerlab.md) |
+| Adressage | Un /24 par VLAN, troisième octet = VLAN | [Plan d'adressage](docs/plan-adressage.md) |
 | Nommage | VM `KER-<RÔLE><NN>`, nom d'hôte en minuscules, comptes d'administration nominatifs | [Conventions](docs/conventions-nommage.md) |
 
 ## Validation
@@ -60,14 +71,22 @@ Depuis la racine du dépôt, dans une session élevée :
 
 Le script ne modifie rien. Il renvoie un objet par contrôle (`Controle`, `Attendu`, `Observe`, `Statut`), exploitable par un pipeline, un test ou un outil de supervision. Exemples d'utilisation : `Get-Help .\scripts\Test-KerlabHost.ps1 -Examples`.
 
+Le réseau virtuel se vérifie en simulation, sans rien modifier :
+```powershell
+.\scripts\Set-KerlabNetwork.ps1 -WhatIf | Format-Table -AutoSize
+```
+**Résultat attendu :** cinq éléments (commutateur, VLAN de la carte de l'hôte, adresse de passerelle, absence de route par défaut sur cette carte, NAT) avec l'action `Aucune`.
+
 Une VM Linux se vérifie selon la section « Vérification » du [runbook de création](docs/runbooks/creation-vm-linux-generation2.md) : système, pilotes Hyper-V, Secure Boot, services d'intégration, mémoire attribuée, ACE du compte virtuel sur le disque, arrêt propre.
 
 ## Déploiement
 - Hôte : [runbook d'installation de l'hôte](docs/runbooks/installation-hote-hyperv.md).
-- VM Linux : [runbook de création d'une VM Linux de génération 2](docs/runbooks/creation-vm-linux-generation2.md), de la vérification de l'image d'installation aux contrôles finaux.
+- Réseau virtuel : [runbook du réseau virtuel Kerlab](docs/runbooks/reseau-virtuel-kerlab.md), appliqué par `scripts/Set-KerlabNetwork.ps1`.
+- VM Linux : [runbook de création d'une VM Linux de génération 2](docs/runbooks/creation-vm-linux-generation2.md), de la vérification de l'image d'installation au raccordement au réseau Kerlab.
 
 ## Exploitation
 - [Dépannage des ACL des dossiers Hyper-V](docs/runbooks/depannage-acl-dossiers-hyperv.md)
+- [Dépannage du réseau virtuel](docs/runbooks/reseau-virtuel-kerlab.md#dépannage) : VLAN, NAT, usurpation MAC, DHCP pirate
 - Sauvegarde, restauration, points de contrôle et mises à jour : à venir avec le jalon d'exploitation.
 
 ## Structure du dépôt
@@ -77,9 +96,12 @@ hyperv-lab-platform/
 ├── LICENSE
 ├── docs/
 │   ├── conventions-nommage.md
-│   ├── decisions/       # ADR-001 à ADR-005
-│   └── runbooks/        # installation de l'hôte, création d'une VM Linux, dépannage des ACL
+│   ├── plan-adressage.md
+│   ├── decisions/       # ADR-001 à ADR-006
+│   ├── img/             # schéma d'architecture
+│   └── runbooks/        # installation de l'hôte, réseau virtuel, création d'une VM Linux, dépannage des ACL
 ├── scripts/
+│   ├── Set-KerlabNetwork.ps1
 │   └── Test-KerlabHost.ps1
 ├── .vscode/settings.json
 ├── .editorconfig
@@ -102,12 +124,15 @@ Le lab reproduit les pratiques de production quand elles coûtent peu. Les écar
 | Contrôle de conformité lancé à la main | Contrôle planifié et remonté dans la supervision |
 | Pas d'intégration continue sur les scripts | Analyse statique (PSScriptAnalyzer) et tests à chaque modification |
 | Disques dynamiques pour toutes les VM, surallocation surveillée | Disques fixes pour les charges sensibles (bases de données, contrôleurs de domaine sur un stockage peu supervisé), alertes de capacité |
-| VM raccordées provisoirement au Default Switch (NAT de Windows) | Réseau segmenté par VLAN, adressage planifié (à venir avec le réseau virtuel Kerlab) |
+| L'hôte sert de passerelle et de NAT pour le VLAN des serveurs | Pare-feu dédié, passerelle de chaque VLAN (à venir avec le projet réseau) |
+| Pas de routage ni de filtrage entre VLAN ; seul le VLAN 10 sort vers Internet | Pare-feu entre VLAN, règles par flux |
+| Résolveurs DNS publics, pas de DHCP : configuration réseau déclarée dans chaque VM | DNS et DHCP internes (annuaire), relais DHCP par VLAN |
+| Commutateur virtuel sans inspection ARP | Switchs physiques avec port security, DHCP snooping et inspection ARP (DAI) |
 | Un mot de passe commun aux comptes d'administration des VM, choisi pour la simplicité du lab | Un mot de passe unique par machine, conservé dans un coffre ou géré par LAPS côté Windows : un mot de passe commun permet le mouvement latéral |
 | Connexion par mot de passe | Authentification par clé SSH, comptes déployés par cloud-init et Ansible (à venir) |
 
 ## Limites et évolutions
-- **v1 (en cours) :** réseau virtuel Kerlab, images de référence Windows Server 2025 et Ubuntu Server, déploiement des VM par du code, exploitation (points de contrôle, exports), tests Pester.
+- **v1 (en cours) :** images de référence Windows Server 2025 et Ubuntu Server, déploiement des VM par du code, exploitation (points de contrôle, exports), tests Pester.
 - **v2 :** cluster de basculement Hyper-V imbriqué (deux hôtes, cible iSCSI, Live Migration).
 - **v3 :** images reproductibles construites avec Packer.
 
