@@ -32,6 +32,15 @@ Un nouveau rôle s'ajoute à ce tableau avant la création de la première VM qu
 | Images d'installation | `D:\Hyper-V\ISO\`, nom d'origine de l'éditeur conservé |
 | Exports | `D:\Hyper-V\Exports\<NOM-VM>\<AAAA-MM-JJ>\` |
 
+## Réseau virtuel (voir ADR-006)
+| Élément | Nom | Remarque |
+|---|---|---|
+| Commutateur interne du siège | `Kerlab-LAN` | sa carte côté hôte s'appelle `vEthernet (Kerlab-LAN)` |
+| NAT de l'hôte | `Kerlab-NAT` | un seul NAT WinNAT par hôte |
+| Commutateur de test | `Test-<objet>` | supprimé à la fin du test |
+
+Les scripts ne modifient que les éléments qui portent ces noms. Les VLAN et les adresses suivent le [plan d'adressage](plan-adressage.md).
+
 ## Comptes
 - **Administration :** un compte **nominatif**, distinct d'un futur compte utilisateur, au format `adm-<initiales>` (par exemple `adm-zz`). Pas d'utilisation directe de `root` ni du compte Administrateur intégré.
 - **Secrets :** aucun mot de passe, clé privée ou jeton dans ce dépôt. Le choix retenu pour le lab et la pratique de production sont décrits dans la section « Écarts » du [README](../README.md).
