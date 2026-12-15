@@ -18,7 +18,8 @@
       confirmation demandée, sauf avec -Force.
 
     Renvoie un objet par élément : Element, Attendu, Observe, Action
-    (Aucune, Créé, Corrigé, À créer, À corriger, Refusé).
+    (Aucune, Créé, Corrigé, À créer, À corriger, Refusé). Observe décrit l'état trouvé
+    avant toute action : c'est la trace de la dérive corrigée.
 
 .PARAMETER SwitchName
     Nom du commutateur interne (et de la carte de l'hôte qui lui est associée).
