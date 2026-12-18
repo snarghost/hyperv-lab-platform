@@ -32,7 +32,7 @@ Exigences :
 | VM : configuration, disques virtuels (VHDX), points de contrôle | `C:\Hyper-V\VMs\<nom-vm>\` (un dossier par VM) | NVMe |
 | Médias d'installation (ISO) | `D:\Hyper-V\ISO\` | HDD |
 | Exports et sauvegardes | `D:\Hyper-V\Exports\` | HDD |
-| Images de référence | décision au jalon 4 : NVMe en cas de disques de différenciation (image parente lue en continu), HDD en cas de copies | — |
+| Images de référence et VM sources | `D:\Hyper-V\Images\` ([ADR-007](ADR-007-images-de-reference.md)) | HDD |
 
 Paramètres de l'hôte : `VirtualMachinePath` et `VirtualHardDiskPath` = `C:\Hyper-V\VMs`.
 
@@ -50,7 +50,6 @@ Paramètres de l'hôte : `VirtualMachinePath` et `VirtualHardDiskPath` = `C:\Hyp
   - les sauvegardes restent sur la même machine. La règle 3-2-1 (trois copies, deux supports, une hors site) n'est pas respectée ;
   - la capacité du NVMe limite le nombre de VM : il faut n'allumer et ne conserver que ce que le projet exige.
 - **Ce qu'il faudra réévaluer, et quand :**
-  - jalon 4 : emplacement des images de référence ;
   - P2 et P4 : capacité restante sur `C:` (contrôleurs de domaine, Wazuh) ;
   - P3 : supervision du seuil des 70 Go libres ;
   - P0 v2 : stockage partagé iSCSI (Internet Small Computer Systems Interface) pour le cluster.
