@@ -2,7 +2,7 @@
 **Périmètre :** une VM Ubuntu Server 26.04 LTS sur l'hôte Hyper-V · **Fréquence :** ponctuelle (automatisation prévue) · **Durée estimée :** 45 min à 1 h · **Impact :** aucun sur les VM existantes
 
 ## Objet
-Créer à la main une VM Linux conforme au standard de la plateforme : génération 2, Secure Boot actif, disque VHDX dynamique, mémoire dynamique, image d'installation vérifiée, raccordement au réseau Kerlab avec une adresse fixe et le profil de protection des cartes réseau. Cette procédure sert de référence au déploiement par code.
+Créer à la main une VM Linux conforme au standard de la plateforme : génération 2, Secure Boot actif, disque VHDX dynamique, mémoire dynamique, image d'installation vérifiée, raccordement au réseau Kerlab avec une adresse fixe et le profil de protection des cartes réseau. Cette procédure sert de référence au déploiement par code. Pour un serveur courant, partir de l'image de référence Ubuntu ([runbook des images](images-de-reference.md)).
 
 ## Prérequis
 - Hôte conforme : `.\scripts\Test-KerlabHost.ps1` renvoie le code `0`.
@@ -196,7 +196,7 @@ Remove-Item -Path "C:\Hyper-V\VMs\$vm" -Recurse -Force
 | Plus aucune réaction à l'invite de retrait du support | La console a-t-elle le focus ? | Installeur bloqué après l'éjection de l'image ; l'installation est déjà écrite | Placer le disque en premier, puis `Stop-VM -TurnOff` et `Start-VM` |
 | « Accès refusé » au démarrage de la VM | `icacls <fichier>.vhdx` | Disque copié à la main, sans l'ACE du compte virtuel | Rattacher le disque par `Add-VMHardDiskDrive` |
 | Attente de plusieurs secondes avant le démarrage du système | Ordre de démarrage (`Get-VMFirmware`) | Carte réseau avant le disque (démarrage PXE) | Étape 6 |
-| « Échange de paires clé-valeur : aucun contact » ; `Get-VMNetworkAdapter` n'affiche aucune adresse | `Get-VMIntegrationService` | Démon d'échange de paires clé-valeur non installé dans la VM | La VM fonctionne ; lire l'adresse dans la console. Le démon est prévu dans l'image de référence Linux |
+| « Échange de paires clé-valeur : aucun contact » ; `Get-VMNetworkAdapter` n'affiche aucune adresse | `Get-VMIntegrationService` | Démon d'échange de paires clé-valeur non installé dans la VM | La VM fonctionne ; lire l'adresse dans la console, ou installer le paquet `linux-cloud-tools-virtual`, présent dans l'image de référence Ubuntu |
 | `mv: cannot stat '/etc/netplan/…'` à l'étape 7 | `ls /etc/netplan/` | Le fichier de l'installateur porte un autre nom | Déplacer le fichier listé, puis reprendre la suite de l'étape |
 | Plus de réseau après le changement de commutateur | Console de la VM : `ip -br a`, `ip route`, `ip neigh` | Erreur dans `01-kerlab.yaml` (nom de carte, adresse, passerelle) ou VLAN différent de celui de la carte de l'hôte | Corriger le fichier puis `sudo netplan apply` dans la console ; vérifier le VLAN ([runbook du réseau virtuel](reseau-virtuel-kerlab.md)) |
 | Le copier-coller ne fonctionne pas dans la console | — | Session de console de base | Administrer la VM en SSH depuis le poste d'administration |
