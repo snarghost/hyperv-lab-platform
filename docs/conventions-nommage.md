@@ -16,6 +16,8 @@ Règles communes à toutes les machines virtuelles de Kerlab. Elles rendent l'in
 | `MON` | Supervision | `KER-MON01` |
 | `SIEM` | Collecte et détection | `KER-SIEM01` |
 | `ADM` | Poste d'administration | `KER-ADM01` |
+| `IMG` | Source d'une image de référence, éteinte hors mise à jour | `KER-IMG01` |
+| `GEN` | Copie temporaire d'une source, le temps de la généraliser | `KER-GEN01` |
 
 Un nouveau rôle s'ajoute à ce tableau avant la création de la première VM qui le porte.
 
@@ -30,6 +32,8 @@ Un nouveau rôle s'ajoute à ce tableau avant la création de la première VM qu
 | Disque système | `C:\Hyper-V\VMs\<NOM-VM>\Virtual Hard Disks\<NOM-VM>-os.vhdx` |
 | Disque de données | `C:\Hyper-V\VMs\<NOM-VM>\Virtual Hard Disks\<NOM-VM>-data<NN>.vhdx` |
 | Images d'installation | `D:\Hyper-V\ISO\`, nom d'origine de l'éditeur conservé |
+| Images de référence (ADR-007) | `D:\Hyper-V\Images\<système>-<édition>-<version ou build>-<AAAAMMJJ>.vhdx`, en lecture seule |
+| VM sources des images | `D:\Hyper-V\Images\KER-IMG<NN>\` |
 | Exports | `D:\Hyper-V\Exports\<NOM-VM>\<AAAA-MM-JJ>\` |
 
 ## Réseau virtuel (voir ADR-006)
