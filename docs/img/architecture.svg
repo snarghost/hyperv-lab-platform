@@ -36,7 +36,7 @@
   <text x="66" y="264" font-size="13" font-weight="600" fill="#1f2933">Stockage (ADR-002)</text>
   <text x="66" y="290" font-size="12" fill="#3e4c59">C:\Hyper-V\VMs — SSD NVMe</text>
   <text x="66" y="308" font-size="12" fill="#3e4c59">configurations, disques des VM</text>
-  <text x="66" y="332" font-size="12" fill="#3e4c59">D:\Hyper-V\ISO, Exports — disque dur</text>
+  <text x="66" y="332" font-size="12" fill="#3e4c59">D:\Hyper-V\ISO, Images, Exports — disque dur</text>
 
   <rect x="640" y="240" width="270" height="118" rx="8" fill="#ffffff" stroke="#9aa5b1"/>
   <text x="656" y="264" font-size="13" font-weight="600" fill="#1f2933">Administration (scripts/)</text>
