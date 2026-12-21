@@ -34,7 +34,7 @@
             Memory      = @{ Mode = 'Dynamic'; StartupMB = 2048; MinimumMB = 512; MaximumMB = 4096 }
             DataDiskGB  = 0
             # Registre : rempli après le déploiement
-            DeployedOn  = $null
+            DeployedOn  = '2026-12-21'
         }
         @{
             Name        = 'KER-TST02'
@@ -44,8 +44,8 @@
             Memory      = @{ Mode = 'Static'; StartupMB = 4096 }
             DataDiskGB  = 10                     # Disque de données séparé du système
             # Registre : rempli après le déploiement et l'activation (slmgr /dlv)
-            DeployedOn  = $null
-            EvalExpiresOn = $null
+            DeployedOn  = '2026-12-21'
+            EvalExpiresOn = '2027-06-19'
         }
     )
 }

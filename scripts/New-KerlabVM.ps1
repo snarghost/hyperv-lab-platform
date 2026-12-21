@@ -11,9 +11,14 @@
 
     Une VM absente est créée depuis son image de référence (-WhatIf pour simuler) :
     copie de l'image, VM de génération 2, Secure Boot, mémoire, vCPU, carte réseau
-    (VLAN d'accès et protections), disque NoCloud (nom, IP fixe, clé SSH), notes de provenance,
-    démarrage, puis attente de l'IP annoncée par l'invité.
-    Si une étape de création échoue, tout ce que cette exécution a créé est supprimé.
+    (VLAN d'accès et protections), notes de provenance, puis démarrage.
+      Linux   : disque NoCloud (nom, IP fixe, clé SSH) lu par cloud-init.
+      Windows : unattend.xml déposé dans le disque système (nom, mot de passe Administrator,
+                réglages régionaux, écrans du premier démarrage), puis configuration par
+                PowerShell Direct (IP, DNS, disque de données, activation) et suppression
+                de unattend.xml.
+    Si une étape échoue avant le démarrage, tout ce que cette exécution a créé est supprimé.
+    Après le démarrage, la VM est conservée pour le diagnostic et l'échec est signalé.
 
     Une VM existante n'est jamais supprimée ni recréée : ses écarts sont signalés.
 
@@ -28,7 +33,7 @@
       Structurel   écart qui demanderait de recréer la VM (génération, image, taille du disque
                    de données) : il n'est jamais corrigé automatiquement, il se traite par
                    remplacement côte à côte ;
-      A verifier   constat dans l'invité (IP) différent de l'attendu.
+      A verifier   constat dans l'invité différent de l'attendu.
 
 .PARAMETER InventoryPath
     Chemin de l'inventaire. Par défaut : inventory\kerlab-vms.psd1 à la racine du dépôt.
@@ -36,8 +41,12 @@
 .PARAMETER Name
     Limite le traitement aux VM indiquées (elles doivent figurer dans l'inventaire).
 
+.PARAMETER AdministratorCredential
+    Compte Administrator des VM Windows à créer. Demandé à l'exécution s'il est absent
+    et qu'une VM Windows doit être créée. Jamais écrit ailleurs que dans le disque de la VM.
+
 .PARAMETER GuestTimeoutSeconds
-    Délai d'attente de l'IP de l'invité après la création (300 secondes par défaut).
+    Délai d'attente de l'invité après le démarrage (PowerShell Direct, IP) : 600 secondes par défaut.
 
 .EXAMPLE
     .\scripts\New-KerlabVM.ps1 -WhatIf | Format-Table -AutoSize
@@ -45,9 +54,10 @@
     Affiche les écarts et les créations prévues, sans rien modifier.
 
 .EXAMPLE
-    .\scripts\New-KerlabVM.ps1 -Name KER-TST01 | Format-Table -AutoSize
+    .\scripts\New-KerlabVM.ps1 -Name KER-TST02 | Format-Table -AutoSize
 
-    Crée KER-TST01 si elle est absente, sinon signale ses écarts.
+    Crée KER-TST02 si elle est absente (le mot de passe Administrator est demandé),
+    sinon signale ses écarts.
 
 .EXAMPLE
     pwsh -NoProfile -Command "& .\scripts\New-KerlabVM.ps1 -WhatIf | Format-Table | Out-String -Width 300; exit `$LASTEXITCODE"
@@ -57,11 +67,13 @@
 .NOTES
     Codes de sortie : 0 aucun écart ; 1 au moins un écart (dont une VM à créer) ;
     2 inventaire invalide ou création en échec.
-    L'adresse IP de l'invité est injectée à la création (NoCloud) ; elle n'est pas comparée
+    L'adresse IP de l'invité est injectée à la création ; elle n'est pas comparée
     pour une VM existante.
     L'image d'origine est lue dans les notes de la VM (ligne Kerlab-Image=<clé>), écrites à la création.
     Le disque de données attendu est <dossier de la VM>\Virtual Hard Disks\<nom>-data.vhdx.
-    La clé SSH publique est lue dans le profil Windows (Defaults.SshPublicKeyFile) ; aucun secret
+    La date d'expiration de l'évaluation Windows est relevée après l'activation ; elle est à
+    reporter dans l'inventaire (EvalExpiresOn).
+    La clé SSH publique est lue dans le profil Windows (Defaults.SshPublicKeyFile). Aucun secret
     n'est écrit dans le dépôt ni dans l'inventaire.
     Compatible Windows PowerShell 5.1 et PowerShell 7.6.
 #>
@@ -69,7 +81,8 @@
 param(
     [string]$InventoryPath = (Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'inventory\kerlab-vms.psd1'),
     [string[]]$Name,
-    [int]$GuestTimeoutSeconds = 300
+    [pscredential]$AdministratorCredential,
+    [int]$GuestTimeoutSeconds = 600
 )
 
 Set-StrictMode -Version Latest
@@ -354,9 +367,84 @@ function New-KerlabSeedDisk {
     }
 }
 
-function New-KerlabLinuxVM {
-    # Construit la VM éteinte, puis la démarre. En cas d'échec, supprime ce que cette exécution a créé.
-    param([hashtable]$Vm, [string]$ImagePath)
+function New-KerlabUnattendContent {
+    # Fichier de réponses lu par Windows après Sysprep (phases specialize et oobeSystem).
+    # Le mot de passe y est seulement encodé (base64), jamais chiffré : ce contenu n'est écrit
+    # que dans le disque de la VM, puis supprimé par PowerShell Direct après le déploiement.
+    param([hashtable]$Vm, [pscredential]$Credential)
+    $plain   = $Credential.GetNetworkCredential().Password
+    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($plain + 'AdministratorPassword'))
+    $plain   = $null
+    $component = 'processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS"'
+
+    @"
+<?xml version="1.0" encoding="utf-8"?>
+<unattend xmlns="urn:schemas-microsoft-com:unattend">
+  <settings pass="specialize">
+    <component name="Microsoft-Windows-Shell-Setup" $component>
+      <ComputerName>$($Vm.Name)</ComputerName>
+      <TimeZone>Romance Standard Time</TimeZone>
+    </component>
+  </settings>
+  <settings pass="oobeSystem">
+    <component name="Microsoft-Windows-International-Core" $component>
+      <InputLocale>040c:0000040c</InputLocale>
+      <SystemLocale>fr-FR</SystemLocale>
+      <UILanguage>en-US</UILanguage>
+      <UserLocale>fr-FR</UserLocale>
+    </component>
+    <component name="Microsoft-Windows-Shell-Setup" $component>
+      <OOBE>
+        <HideEULAPage>true</HideEULAPage>
+        <HideOnlineAccountScreens>true</HideOnlineAccountScreens>
+        <HideWirelessSetupInOOBE>true</HideWirelessSetupInOOBE>
+        <ProtectYourPC>3</ProtectYourPC>
+      </OOBE>
+      <UserAccounts>
+        <AdministratorPassword>
+          <Value>$encoded</Value>
+          <PlainText>false</PlainText>
+        </AdministratorPassword>
+      </UserAccounts>
+      <TimeZone>Romance Standard Time</TimeZone>
+    </component>
+  </settings>
+</unattend>
+"@
+}
+
+function Add-KerlabUnattend {
+    # Dépose unattend.xml dans Windows\Panther du disque système, VM éteinte.
+    param([string]$VhdPath, [string]$Content)
+    $mounted = $false
+    try {
+        $disk = Mount-VHD -Path $VhdPath -Passthru | Get-Disk
+        $mounted = $true
+        $partition = Get-Partition -DiskNumber $disk.Number |
+            Where-Object { $_.Type -eq 'Basic' } | Sort-Object Size -Descending | Select-Object -First 1
+        if (-not $partition) { throw 'partition Windows introuvable dans le disque système' }
+        if (-not $partition.DriveLetter -or $partition.DriveLetter -eq [char]0) {
+            $partition | Add-PartitionAccessPath -AssignDriveLetter
+            $partition = Get-Partition -DiskNumber $disk.Number -PartitionNumber $partition.PartitionNumber
+        }
+        $root = '{0}:\' -f $partition.DriveLetter
+        if (-not (Test-Path -LiteralPath (Join-Path $root 'Windows\System32'))) {
+            throw "la partition $root ne contient pas Windows"
+        }
+        $panther = Join-Path $root 'Windows\Panther'
+        New-Item -ItemType Directory -Path $panther -Force | Out-Null
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        [System.IO.File]::WriteAllText((Join-Path $panther 'unattend.xml'), $Content, $utf8NoBom)
+    }
+    finally {
+        if ($mounted) { Dismount-VHD -Path $VhdPath }
+    }
+}
+
+function New-KerlabGuestVM {
+    # Construit la VM éteinte, puis la démarre. En cas d'échec avant le démarrage,
+    # supprime ce que cette exécution a créé.
+    param([hashtable]$Vm, [hashtable]$Image, [pscredential]$Credential)
     $n          = $Vm.Name
     $vmHostPath = (Get-VMHost).VirtualMachinePath
     $vmRoot     = Join-Path $vmHostPath $n
@@ -365,22 +453,31 @@ function New-KerlabLinuxVM {
     $seedVhd    = Join-Path $vhdDir "$n-seed.vhdx"
     $dataVhd    = Join-Path $vhdDir "$n-data.vhdx"
 
+    if ($Image.Os -eq 'Linux') { $secureBootTemplate = 'MicrosoftUEFICertificateAuthority' }
+    else { $secureBootTemplate = 'MicrosoftWindows' }
+
     if (Test-Path -LiteralPath $vmRoot) {
         throw "le dossier $vmRoot existe déjà : création refusée, rien n'a été modifié."
     }
 
-    $publicKey = (Get-Content -LiteralPath (Join-Path $HOME $Vm.SshPublicKeyFile) -Raw).Trim()
-    $created   = @{ Folder = $false; VM = $false }
+    $created = @{ Folder = $false; VM = $false }
 
     try {
         New-Item -ItemType Directory -Path $vhdDir -Force | Out-Null
         $created.Folder = $true
 
         # Copie de l'image : elle hérite de l'attribut lecture seule, à retirer.
-        Copy-Item -LiteralPath $ImagePath -Destination $osVhd
+        Copy-Item -LiteralPath $Image.Path -Destination $osVhd
         Set-ItemProperty -LiteralPath $osVhd -Name IsReadOnly -Value $false
 
-        New-KerlabSeedDisk -Path $seedVhd -Files (New-KerlabSeedContent -Vm $Vm -PublicKey $publicKey)
+        if ($Image.Os -eq 'Linux') {
+            $publicKey = (Get-Content -LiteralPath (Join-Path $HOME $Vm.SshPublicKeyFile) -Raw).Trim()
+            New-KerlabSeedDisk -Path $seedVhd -Files (New-KerlabSeedContent -Vm $Vm -PublicKey $publicKey)
+        }
+        else {
+            Add-KerlabUnattend -VhdPath $osVhd -Content (New-KerlabUnattendContent -Vm $Vm -Credential $Credential)
+        }
+
         if ([int]$Vm.DataDiskGB -gt 0) {
             New-VHD -Path $dataVhd -SizeBytes ([int64]$Vm.DataDiskGB * 1GB) -Dynamic -BlockSizeBytes 1MB | Out-Null
         }
@@ -404,13 +501,13 @@ function New-KerlabLinuxVM {
 
         # Disques rattachés par Hyper-V : c'est ce qui donne à la VM le droit de les lire.
         Add-VMHardDiskDrive -VMName $n -Path $osVhd
-        Add-VMHardDiskDrive -VMName $n -Path $seedVhd
+        if ($Image.Os -eq 'Linux') { Add-VMHardDiskDrive -VMName $n -Path $seedVhd }
         if ([int]$Vm.DataDiskGB -gt 0) { Add-VMHardDiskDrive -VMName $n -Path $dataVhd }
 
         $osDrive = Get-VMHardDiskDrive -VMName $n | Where-Object { $_.Path -eq $osVhd }
-        Set-VMFirmware -VMName $n -EnableSecureBoot On -SecureBootTemplate 'MicrosoftUEFICertificateAuthority' -FirstBootDevice $osDrive
+        Set-VMFirmware -VMName $n -EnableSecureBoot On -SecureBootTemplate $secureBootTemplate -FirstBootDevice $osDrive
         $firmware = Get-VMFirmware -VMName $n
-        if ("$($firmware.SecureBootTemplate)" -ne 'MicrosoftUEFICertificateAuthority') {
+        if ("$($firmware.SecureBootTemplate)" -ne $secureBootTemplate) {
             throw "modèle Secure Boot non appliqué (observé : $($firmware.SecureBootTemplate))"
         }
 
@@ -435,6 +532,106 @@ function New-KerlabLinuxVM {
         }
         throw "création annulée, éléments créés par cette exécution supprimés. Cause : $cause"
     }
+}
+
+function Wait-KerlabPSDirect {
+    # PowerShell Direct passe par le VMBus : ni réseau ni pare-feu, mais une VM démarrée
+    # et un Windows qui a terminé son premier démarrage.
+    param([string]$VMName, [pscredential]$Credential, [int]$TimeoutSeconds)
+    $deadline  = (Get-Date).AddSeconds($TimeoutSeconds)
+    $lastError = ''
+    do {
+        try {
+            return New-PSSession -VMName $VMName -Credential $Credential -ErrorAction Stop
+        }
+        catch {
+            $lastError = $_.Exception.Message
+            Start-Sleep -Seconds 10
+        }
+    } while ((Get-Date) -lt $deadline)
+    throw "PowerShell Direct indisponible après $TimeoutSeconds s. Dernière erreur : $lastError"
+}
+
+function Invoke-KerlabWindowsGuestSetup {
+    # Configuration de l'invité Windows par PowerShell Direct, puis relevé des constats.
+    param([hashtable]$Vm, [pscredential]$Credential, [int]$TimeoutSeconds)
+    $n = $Vm.Name
+    $session = Wait-KerlabPSDirect -VMName $n -Credential $Credential -TimeoutSeconds $TimeoutSeconds
+    try {
+        $facts = Invoke-Command -Session $session -ArgumentList @(
+            $Vm.IPAddress, [int]$Vm.PrefixLength, $Vm.Gateway, @($Vm.DnsServers), ([int]$Vm.DataDiskGB -gt 0)
+        ) -ScriptBlock {
+            param($IPAddress, $PrefixLength, $Gateway, $DnsServers, $HasDataDisk)
+            $ErrorActionPreference = 'Stop'
+
+            # Réseau : une seule carte, adresse fixe du plan d'adressage.
+            $adapter = @(Get-NetAdapter -Physical | Where-Object { $_.Status -eq 'Up' })[0]
+            Set-NetIPInterface -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -Dhcp Disabled
+            Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+                Remove-NetIPAddress -Confirm:$false
+            New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress $IPAddress `
+                -PrefixLength $PrefixLength -DefaultGateway $Gateway | Out-Null
+            Set-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ServerAddresses $DnsServers
+
+            # Disque de données : en ligne, GPT, NTFS, nom DATA.
+            if ($HasDataDisk) {
+                foreach ($disk in @(Get-Disk | Where-Object { $_.PartitionStyle -eq 'RAW' })) {
+                    if ($disk.IsOffline) { Set-Disk -Number $disk.Number -IsOffline $false }
+                    if ($disk.IsReadOnly) { Set-Disk -Number $disk.Number -IsReadOnly $false }
+                    Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+                    New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter |
+                        Format-Volume -FileSystem NTFS -NewFileSystemLabel 'DATA' -Confirm:$false | Out-Null
+                }
+            }
+
+            # Le fichier de réponses contient le mot de passe encodé : il ne doit pas rester.
+            Remove-Item -LiteralPath 'C:\Windows\Panther\unattend.xml' -Force -ErrorAction SilentlyContinue
+
+            # Activation de l'évaluation par Internet, puis relevé de la licence.
+            $license = Get-CimInstance -ClassName SoftwareLicensingProduct `
+                -Filter "PartialProductKey IS NOT NULL AND Name LIKE 'Windows%'"
+            $activation = 'OK'
+            try { $license | Invoke-CimMethod -MethodName Activate | Out-Null }
+            catch { $activation = $_.Exception.Message }
+            $license = Get-CimInstance -ClassName SoftwareLicensingProduct `
+                -Filter "PartialProductKey IS NOT NULL AND Name LIKE 'Windows%'"
+
+            $dataVolume = Get-Volume | Where-Object { $_.FileSystemLabel -eq 'DATA' } | Select-Object -First 1
+
+            [pscustomobject]@{
+                ComputerName  = $env:COMPUTERNAME
+                UserLocale    = (Get-Culture).Name
+                Keyboards     = ((Get-WinUserLanguageList).InputMethodTips | ForEach-Object { ($_ -split ':')[-1] }) -join ','
+                IPAddress     = (Get-NetIPAddress -InterfaceIndex $adapter.ifIndex -AddressFamily IPv4).IPAddress -join ', '
+                DataVolume    = if ($dataVolume) { '{0}: {1}' -f $dataVolume.DriveLetter, $dataVolume.FileSystem } else { 'Absent' }
+                UnattendLeft  = Test-Path -LiteralPath 'C:\Windows\Panther\unattend.xml'
+                LicenseStatus = [int]$license.LicenseStatus
+                GraceMinutes  = [int]$license.GracePeriodRemaining
+                Activation    = $activation
+            }
+        }
+    }
+    finally {
+        Remove-PSSession -Session $session
+    }
+
+    New-KerlabEcart $n 'Invite.Nom'          $n            $facts.ComputerName  'A verifier'
+    New-KerlabEcart $n 'Invite.Region'       'fr-FR'       $facts.UserLocale    'A verifier'
+    New-KerlabEcart $n 'Invite.Claviers'     '0000040C'    $facts.Keyboards     'A verifier'
+    New-KerlabEcart $n 'Invite.IP'           $Vm.IPAddress $facts.IPAddress     'A verifier'
+    New-KerlabEcart $n 'Invite.Unattend'     'Supprimé'    $(if ($facts.UnattendLeft) { 'Présent' } else { 'Supprimé' }) 'A verifier'
+    if ([int]$Vm.DataDiskGB -gt 0) {
+        New-KerlabEcart $n 'Invite.DisqueDonnees' 'NTFS' (($facts.DataVolume -split ' ')[-1]) 'A verifier'
+    }
+    if ($facts.LicenseStatus -eq 1) { $licenseObserved = 'Licensed' }
+    else { $licenseObserved = "Statut $($facts.LicenseStatus) ($($facts.Activation))" }
+    New-KerlabEcart $n 'Invite.Licence' 'Licensed' $licenseObserved 'A verifier'
+
+    # Registre : date d'expiration de l'évaluation, à reporter dans l'inventaire (EvalExpiresOn).
+    $expiresOn = (Get-Date).AddMinutes($facts.GraceMinutes).ToString('yyyy-MM-dd')
+    $record = New-KerlabEcart $n 'Registre.EvalExpiresOn' $expiresOn $expiresOn 'Aucun'
+    $record.Action = 'À reporter'
+    $record
 }
 
 function Wait-KerlabGuestIP {
@@ -498,26 +695,50 @@ $results = New-Object System.Collections.Generic.List[object]
 $failed  = $false
 
 foreach ($vm in $vms) {
-    $ecarts = @(Compare-KerlabVM -Vm $vm)
+    $ecarts   = @(Compare-KerlabVM -Vm $vm)
     $toCreate = ($ecarts.Count -eq 1 -and $ecarts[0].Ecart -eq 'A creer')
-    $os = $inventory.Images[$vm.Image].Os
+    $image    = $inventory.Images[$vm.Image]
 
-    if ($toCreate -and $os -ne 'Linux') {
-        Write-Warning "$($vm.Name) : la création des VM $os n'est pas prise en charge par cette version du script."
-    }
-    elseif ($toCreate -and $PSCmdlet.ShouldProcess($vm.Name, "Créer la VM depuis l'image $($vm.Image)")) {
+    if ($toCreate -and $PSCmdlet.ShouldProcess($vm.Name, "Créer la VM depuis l'image $($vm.Image)")) {
+        if ($image.Os -eq 'Windows' -and -not $AdministratorCredential) {
+            $AdministratorCredential = Get-Credential -UserName 'Administrator' `
+                -Message 'Mot de passe du compte Administrator des VM Windows Kerlab'
+            if (-not $AdministratorCredential -or $AdministratorCredential.Password.Length -eq 0) {
+                Write-Error "$($vm.Name) : mot de passe Administrator vide, création abandonnée." -ErrorAction Continue
+                $failed = $true
+                $ecarts[0].Action = 'Échec'
+                $results.Add($ecarts[0])
+                continue
+            }
+        }
+
         try {
-            New-KerlabLinuxVM -Vm $vm -ImagePath $inventory.Images[$vm.Image].Path
-            $ecarts[0].Action = 'Créée'
-            $results.Add($ecarts[0])
-            foreach ($ecart in @(Compare-KerlabVM -Vm $vm)) { $results.Add($ecart) }
-            $results.Add((Wait-KerlabGuestIP -Vm $vm -TimeoutSeconds $GuestTimeoutSeconds))
+            New-KerlabGuestVM -Vm $vm -Image $image -Credential $AdministratorCredential
         }
         catch {
             $failed = $true
             $ecarts[0].Action = 'Échec'
             $results.Add($ecarts[0])
             Write-Error "$($vm.Name) : $($_.Exception.Message)" -ErrorAction Continue
+            continue
+        }
+
+        $ecarts[0].Action = 'Créée'
+        $results.Add($ecarts[0])
+        foreach ($ecart in @(Compare-KerlabVM -Vm $vm)) { $results.Add($ecart) }
+
+        # Après le démarrage, la VM est conservée même en cas d'échec : elle sert au diagnostic.
+        try {
+            if ($image.Os -eq 'Windows') {
+                foreach ($fact in @(Invoke-KerlabWindowsGuestSetup -Vm $vm -Credential $AdministratorCredential -TimeoutSeconds $GuestTimeoutSeconds)) {
+                    $results.Add($fact)
+                }
+            }
+            $results.Add((Wait-KerlabGuestIP -Vm $vm -TimeoutSeconds $GuestTimeoutSeconds))
+        }
+        catch {
+            $failed = $true
+            Write-Error "$($vm.Name) : VM créée et démarrée, configuration de l'invité en échec : $($_.Exception.Message)" -ErrorAction Continue
         }
         continue
     }
