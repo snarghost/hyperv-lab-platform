@@ -1,5 +1,7 @@
 # Runbook — Création d'une VM Linux de génération 2
-**Périmètre :** une VM Ubuntu Server 26.04 LTS sur l'hôte Hyper-V · **Fréquence :** ponctuelle (automatisation prévue) · **Durée estimée :** 45 min à 1 h · **Impact :** aucun sur les VM existantes
+**Périmètre :** une VM Ubuntu Server 26.04 LTS sur l'hôte Hyper-V · **Fréquence :** ponctuelle (automatisée par `New-KerlabVM.ps1`) · **Durée estimée :** 45 min à 1 h · **Impact :** aucun sur les VM existantes
+
+> **Usage :** procédure manuelle de référence, qui explique chaque réglage. Le déploiement courant se fait par l'inventaire et `scripts/New-KerlabVM.ps1` ([runbook de déploiement](deploiement-vm.md)).
 
 ## Objet
 Créer à la main une VM Linux conforme au standard de la plateforme : génération 2, Secure Boot actif, disque VHDX dynamique, mémoire dynamique, image d'installation vérifiée, raccordement au réseau Kerlab avec une adresse fixe et le profil de protection des cartes réseau. Cette procédure sert de référence au déploiement par code. Pour un serveur courant, partir de l'image de référence Ubuntu ([runbook des images](images-de-reference.md)).
