@@ -20,7 +20,14 @@
     Si une étape échoue avant le démarrage, tout ce que cette exécution a créé est supprimé.
     Après le démarrage, la VM est conservée pour le diagnostic et l'échec est signalé.
 
-    Une VM existante n'est jamais supprimée ni recréée : ses écarts sont signalés.
+    Une VM existante n'est jamais supprimée ni recréée. Ses écarts corrigeables sont corrigés,
+    puis vérifiés par une nouvelle comparaison :
+      à chaud    : commutateur, VLAN, protections des cartes, ajout du disque de données ;
+      VM arrêtée : vCPU et mémoire. Une VM éteinte est corrigée directement. Une VM démarrée
+                   n'est arrêtée (arrêt propre de l'invité, puis redémarrage) qu'après
+                   confirmation, ou avec -Force. Sans confirmation possible (tâche planifiée),
+                   l'écart est signalé « Arrêt requis » et rien n'est arrêté.
+    Les écarts structurels sont seulement signalés.
 
     Un inventaire invalide arrête le script avant toute comparaison.
 
@@ -45,6 +52,10 @@
     Compte Administrator des VM Windows à créer. Demandé à l'exécution s'il est absent
     et qu'une VM Windows doit être créée. Jamais écrit ailleurs que dans le disque de la VM.
 
+.PARAMETER Force
+    Autorise l'arrêt des VM démarrées pour corriger vCPU et mémoire, sans confirmation.
+    À réserver à une fenêtre de maintenance.
+
 .PARAMETER GuestTimeoutSeconds
     Délai d'attente de l'invité après le démarrage (PowerShell Direct, IP) : 600 secondes par défaut.
 
@@ -58,6 +69,11 @@
 
     Crée KER-TST02 si elle est absente (le mot de passe Administrator est demandé),
     sinon signale ses écarts.
+
+.EXAMPLE
+    .\scripts\New-KerlabVM.ps1 -Name KER-TST02 -Force | Format-Table -AutoSize
+
+    Fenêtre de maintenance : corrige aussi vCPU et mémoire en arrêtant la VM si nécessaire.
 
 .EXAMPLE
     pwsh -NoProfile -Command "& .\scripts\New-KerlabVM.ps1 -WhatIf | Format-Table | Out-String -Width 300; exit `$LASTEXITCODE"
@@ -82,6 +98,7 @@ param(
     [string]$InventoryPath = (Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'inventory\kerlab-vms.psd1'),
     [string[]]$Name,
     [pscredential]$AdministratorCredential,
+    [switch]$Force,
     [int]$GuestTimeoutSeconds = 600
 )
 
@@ -263,7 +280,7 @@ function Compare-KerlabVM {
 
     $nics = @(Get-VMNetworkAdapter -VMName $n)
     if ($nics.Count -ne 1) {
-        New-KerlabEcart $n 'CartesReseau' 1 $nics.Count 'Corrigeable' $true
+        New-KerlabEcart $n 'CartesReseau' 1 $nics.Count 'A verifier'
     }
     else {
         $nic = $nics[0]
@@ -459,6 +476,9 @@ function New-KerlabGuestVM {
     if (Test-Path -LiteralPath $vmRoot) {
         throw "le dossier $vmRoot existe déjà : création refusée, rien n'a été modifié."
     }
+    if (-not (Get-VMSwitch -Name $Vm.SwitchName -ErrorAction SilentlyContinue)) {
+        throw "commutateur virtuel « $($Vm.SwitchName) » introuvable : création refusée, rien n'a été modifié."
+    }
 
     $created = @{ Folder = $false; VM = $false }
 
@@ -489,15 +509,7 @@ function New-KerlabGuestVM {
         Set-VM -Name $n -ProcessorCount $Vm.ProcessorCount -AutomaticCheckpointsEnabled $false `
             -Notes ("Kerlab-Image={0}`r`nKerlab-Role={1}`r`nKerlab-DeployedOn={2}" -f $Vm.Image, $Vm.Role, (Get-Date -Format 'yyyy-MM-dd'))
 
-        if ($Vm.Memory.Mode -eq 'Dynamic') {
-            Set-VMMemory -VMName $n -DynamicMemoryEnabled $true -Buffer 20 `
-                -MinimumBytes ([int64]$Vm.Memory.MinimumMB * 1MB) `
-                -StartupBytes ([int64]$Vm.Memory.StartupMB * 1MB) `
-                -MaximumBytes ([int64]$Vm.Memory.MaximumMB * 1MB)
-        }
-        else {
-            Set-VMMemory -VMName $n -DynamicMemoryEnabled $false -StartupBytes ([int64]$Vm.Memory.StartupMB * 1MB)
-        }
+        Set-KerlabVMMemory -Vm $Vm
 
         # Disques rattachés par Hyper-V : c'est ce qui donne à la VM le droit de les lire.
         Add-VMHardDiskDrive -VMName $n -Path $osVhd
@@ -634,6 +646,125 @@ function Invoke-KerlabWindowsGuestSetup {
     $record
 }
 
+function Set-KerlabVMMemory {
+    # Applique la mémoire de l'inventaire (VM éteinte).
+    param([hashtable]$Vm)
+    if ($Vm.Memory.Mode -eq 'Dynamic') {
+        Set-VMMemory -VMName $Vm.Name -DynamicMemoryEnabled $true -Buffer 20 `
+            -MinimumBytes ([int64]$Vm.Memory.MinimumMB * 1MB) `
+            -StartupBytes ([int64]$Vm.Memory.StartupMB * 1MB) `
+            -MaximumBytes ([int64]$Vm.Memory.MaximumMB * 1MB)
+    }
+    else {
+        Set-VMMemory -VMName $Vm.Name -DynamicMemoryEnabled $false -StartupBytes ([int64]$Vm.Memory.StartupMB * 1MB)
+    }
+}
+
+function Repair-KerlabVM {
+    # Corrige les écarts corrigeables d'une VM existante.
+    # Renvoie une table : élément -> action menée (Corrigé, Arrêt requis…, Échec…).
+    [CmdletBinding(SupportsShouldProcess)]
+    param([hashtable]$Vm, [object[]]$Ecarts, [switch]$Force)
+    $n       = $Vm.Name
+    $actions = @{}
+    $toFix   = @($Ecarts | Where-Object { $_.Ecart -eq 'Corrigeable' })
+    $online  = @($toFix | Where-Object { -not $_.ArretRequis })
+    $offline = @($toFix | Where-Object { $_.ArretRequis })
+
+    # 1. Corrections à chaud, une action par élément.
+    foreach ($ecart in $online) {
+        if (-not $PSCmdlet.ShouldProcess($n, "Corriger $($ecart.Element) : $($ecart.Observe) -> $($ecart.Attendu)")) { continue }
+        try {
+            $nic = @(Get-VMNetworkAdapter -VMName $n)[0]
+            switch ($ecart.Element) {
+                'Commutateur' {
+                    Connect-VMNetworkAdapter -VMNetworkAdapter $nic -SwitchName $Vm.SwitchName
+                }
+                'VLAN' {
+                    # Depuis un trunk, le passage direct en accès est refusé (0x80070057).
+                    $mode = "$((Get-VMNetworkAdapterVlan -VMNetworkAdapter $nic).OperationMode)"
+                    if ($mode -ne 'Untagged' -and $mode -ne 'Access') {
+                        Set-VMNetworkAdapterVlan -VMNetworkAdapter $nic -Untagged
+                    }
+                    Set-VMNetworkAdapterVlan -VMNetworkAdapter $nic -Access -VlanId $Vm.VlanId
+                }
+                'MacAddressSpoofing' {
+                    Set-VMNetworkAdapter -VMNetworkAdapter $nic -MacAddressSpoofing (ConvertTo-KerlabOnOff $Vm.MacAddressSpoofing)
+                }
+                'DhcpGuard' {
+                    Set-VMNetworkAdapter -VMNetworkAdapter $nic -DhcpGuard (ConvertTo-KerlabOnOff $Vm.DhcpGuard)
+                }
+                'RouterGuard' {
+                    Set-VMNetworkAdapter -VMNetworkAdapter $nic -RouterGuard (ConvertTo-KerlabOnOff $Vm.RouterGuard)
+                }
+                'DisqueDonneesGB' {
+                    $dataPath = Join-Path (Get-VM -Name $n).Path ('Virtual Hard Disks\{0}-data.vhdx' -f $n)
+                    if (Test-Path -LiteralPath $dataPath) {
+                        throw "$dataPath existe sans être rattaché : vérification manuelle (il peut contenir des données)"
+                    }
+                    New-VHD -Path $dataPath -SizeBytes ([int64]$Vm.DataDiskGB * 1GB) -Dynamic -BlockSizeBytes 1MB | Out-Null
+                    Add-VMHardDiskDrive -VMName $n -Path $dataPath
+                }
+                default { throw "aucune correction prévue pour $($ecart.Element)" }
+            }
+            $actions[$ecart.Element] = 'Corrigé'
+        }
+        catch {
+            $actions[$ecart.Element] = "Échec : $($_.Exception.Message)"
+        }
+    }
+
+    # 2. Corrections VM arrêtée (vCPU, mémoire) : jamais d'arrêt sans autorisation.
+    if ($offline.Count -eq 0) { return $actions }
+    $labels = ($offline | ForEach-Object { $_.Element }) -join ', '
+    $state  = "$((Get-VM -Name $n).State)"
+
+    if ($state -ne 'Off' -and $state -ne 'Running') {
+        foreach ($ecart in $offline) { $actions[$ecart.Element] = "Arrêt requis (état $state)" }
+        return $actions
+    }
+    if (-not $PSCmdlet.ShouldProcess($n, "Appliquer, VM arrêtée : $labels")) { return $actions }
+
+    $wasRunning = ($state -eq 'Running')
+    if ($wasRunning) {
+        $confirmed = [bool]$Force
+        if (-not $confirmed) {
+            # Sans personne pour répondre (tâche planifiée, -NonInteractive), la question échoue : refus.
+            try { $confirmed = $PSCmdlet.ShouldContinue("Arrêter $n pour appliquer : $labels, puis la redémarrer ?", 'Interruption de service') }
+            catch { $confirmed = $false }
+        }
+        if (-not $confirmed) {
+            foreach ($ecart in $offline) { $actions[$ecart.Element] = 'Arrêt requis (non confirmé)' }
+            return $actions
+        }
+        try {
+            # Arrêt propre par le service d'arrêt de l'invité (-Force : sans attendre les applications), jamais -TurnOff.
+            Stop-VM -Name $n -Force
+        }
+        catch {
+            foreach ($ecart in $offline) { $actions[$ecart.Element] = "Échec : arrêt impossible ($($_.Exception.Message))" }
+            return $actions
+        }
+    }
+
+    try {
+        if (@($offline | Where-Object { $_.Element -eq 'ProcessorCount' }).Count -gt 0) {
+            Set-VMProcessor -VMName $n -Count $Vm.ProcessorCount
+        }
+        if (@($offline | Where-Object { $_.Element -like 'Memoire.*' }).Count -gt 0) {
+            Set-KerlabVMMemory -Vm $Vm
+        }
+        foreach ($ecart in $offline) { $actions[$ecart.Element] = 'Corrigé' }
+    }
+    catch {
+        foreach ($ecart in $offline) { $actions[$ecart.Element] = "Échec : $($_.Exception.Message)" }
+    }
+    finally {
+        if ($wasRunning) { Start-VM -Name $n }
+    }
+    $actions
+}
+
 function Wait-KerlabGuestIP {
     # Attend que l'invité annonce son IP à Hyper-V (échange de paires clé-valeur).
     param([hashtable]$Vm, [int]$TimeoutSeconds)
@@ -741,6 +872,26 @@ foreach ($vm in $vms) {
             Write-Error "$($vm.Name) : VM créée et démarrée, configuration de l'invité en échec : $($_.Exception.Message)" -ErrorAction Continue
         }
         continue
+    }
+
+    if (@($ecarts | Where-Object { $_.Ecart -eq 'Corrigeable' }).Count -gt 0) {
+        $actions = Repair-KerlabVM -Vm $vm -Ecarts $ecarts -Force:$Force
+        if ($actions.Count -gt 0) {
+            # Vérification : on rend l'état observé après correction, pas l'état supposé.
+            foreach ($final in @(Compare-KerlabVM -Vm $vm)) {
+                if ($actions.ContainsKey($final.Element)) {
+                    $action = $actions[$final.Element]
+                    if ($action -eq 'Corrigé' -and $final.Ecart -ne 'Aucun') { $action = 'Échec (vérification)' }
+                    if ($action -like 'Échec*') {
+                        $failed = $true
+                        Write-Error "$($vm.Name) : $($final.Element) : $action" -ErrorAction Continue
+                    }
+                    $final.Action = $action
+                }
+                $results.Add($final)
+            }
+            continue
+        }
     }
 
     foreach ($ecart in $ecarts) { $results.Add($ecart) }
