@@ -3,67 +3,80 @@
 
 <#
 .SYNOPSIS
-    Compare les VM Kerlab à l'état voulu décrit dans l'inventaire.
+    Déploie les VM Kerlab décrites dans l'inventaire et signale les écarts.
 
 .DESCRIPTION
     Lit l'inventaire PSD1, applique les valeurs par défaut (Defaults) à chaque VM,
-    valide l'inventaire, puis compare chaque VM existante à son état voulu,
-    propriété par propriété. Ne modifie rien.
+    valide l'inventaire, puis compare chaque VM à son état voulu, propriété par propriété.
 
-    Un inventaire invalide arrête le script avant toute comparaison (code 2).
+    Une VM absente est créée depuis son image de référence (-WhatIf pour simuler) :
+    copie de l'image, VM de génération 2, Secure Boot, mémoire, vCPU, carte réseau
+    (VLAN d'accès et protections), disque NoCloud (nom, IP fixe, clé SSH), notes de provenance,
+    démarrage, puis attente de l'IP annoncée par l'invité.
+    Si une étape de création échoue, tout ce que cette exécution a créé est supprimé.
+
+    Une VM existante n'est jamais supprimée ni recréée : ses écarts sont signalés.
+
+    Un inventaire invalide arrête le script avant toute comparaison.
 
     Renvoie un objet par élément contrôlé :
-      VM, Element, Attendu, Observe, Ecart, ArretRequis
+      VM, Element, Attendu, Observe, Ecart, ArretRequis, Action
     Valeurs de Ecart :
       Aucun        conforme ;
       A creer      la VM n'existe pas ;
       Corrigeable  écart corrigeable sans recréer la VM (ArretRequis indique s'il faut l'arrêter) ;
       Structurel   écart qui demanderait de recréer la VM (génération, image, taille du disque
                    de données) : il n'est jamais corrigé automatiquement, il se traite par
-                   remplacement côte à côte.
+                   remplacement côte à côte ;
+      A verifier   constat dans l'invité (IP) différent de l'attendu.
 
 .PARAMETER InventoryPath
     Chemin de l'inventaire. Par défaut : inventory\kerlab-vms.psd1 à la racine du dépôt.
 
 .PARAMETER Name
-    Limite le contrôle aux VM indiquées (elles doivent figurer dans l'inventaire).
+    Limite le traitement aux VM indiquées (elles doivent figurer dans l'inventaire).
+
+.PARAMETER GuestTimeoutSeconds
+    Délai d'attente de l'IP de l'invité après la création (300 secondes par défaut).
 
 .EXAMPLE
-    .\scripts\New-KerlabVM.ps1 | Format-Table -AutoSize
+    .\scripts\New-KerlabVM.ps1 -WhatIf | Format-Table -AutoSize
 
-    Affiche tous les écarts.
-
-.EXAMPLE
-    .\scripts\New-KerlabVM.ps1 | Where-Object Ecart -ne 'Aucun' | Format-Table -AutoSize
-
-    N'affiche que les écarts à traiter.
+    Affiche les écarts et les créations prévues, sans rien modifier.
 
 .EXAMPLE
-    pwsh -NoProfile -File .\scripts\New-KerlabVM.ps1 -InventoryPath .\inventory\kerlab-vms.psd1
+    .\scripts\New-KerlabVM.ps1 -Name KER-TST01 | Format-Table -AutoSize
 
-    Exécution non interactive : utiliser le code de sortie ($LASTEXITCODE). Pour un affichage,
-    lancer plutôt : pwsh -NoProfile -Command "& .\scripts\New-KerlabVM.ps1 | Format-Table | Out-String -Width 300; exit `$LASTEXITCODE"
+    Crée KER-TST01 si elle est absente, sinon signale ses écarts.
+
+.EXAMPLE
+    pwsh -NoProfile -Command "& .\scripts\New-KerlabVM.ps1 -WhatIf | Format-Table | Out-String -Width 300; exit `$LASTEXITCODE"
+
+    Exécution non interactive avec affichage et code de sortie.
 
 .NOTES
-    Codes de sortie : 0 aucun écart ; 1 au moins un écart (dont une VM à créer) ; 2 inventaire invalide.
-    L'adresse IP de l'invité n'est pas comparée : elle est injectée à la création
-    (unattend.xml, NoCloud) et vérifiée dans l'invité.
+    Codes de sortie : 0 aucun écart ; 1 au moins un écart (dont une VM à créer) ;
+    2 inventaire invalide ou création en échec.
+    L'adresse IP de l'invité est injectée à la création (NoCloud) ; elle n'est pas comparée
+    pour une VM existante.
     L'image d'origine est lue dans les notes de la VM (ligne Kerlab-Image=<clé>), écrites à la création.
     Le disque de données attendu est <dossier de la VM>\Virtual Hard Disks\<nom>-data.vhdx.
+    La clé SSH publique est lue dans le profil Windows (Defaults.SshPublicKeyFile) ; aucun secret
+    n'est écrit dans le dépôt ni dans l'inventaire.
     Compatible Windows PowerShell 5.1 et PowerShell 7.6.
 #>
-
-[CmdletBinding()]
+[CmdletBinding(SupportsShouldProcess)]
 param(
     [string]$InventoryPath = (Join-Path (Split-Path -Path $PSScriptRoot -Parent) 'inventory\kerlab-vms.psd1'),
-    [string[]]$Name
+    [string[]]$Name,
+    [int]$GuestTimeoutSeconds = 300
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # ---------------------------------------------------------------------------
-# Fonctions
+# Fonctions : inventaire
 # ---------------------------------------------------------------------------
 
 function Merge-KerlabSetting {
@@ -109,8 +122,26 @@ function Test-KerlabInventory {
         if (-not $Inventory.Images.ContainsKey([string]$vm.Image)) {
             $errors.Add("$n : image inconnue '$($vm.Image)'")
         }
-        elseif (-not (Test-Path -LiteralPath $Inventory.Images[$vm.Image].Path)) {
-            $errors.Add("$n : fichier d'image introuvable ($($Inventory.Images[$vm.Image].Path))")
+        else {
+            $image = $Inventory.Images[$vm.Image]
+            if (-not (Test-Path -LiteralPath $image.Path)) {
+                $errors.Add("$n : fichier d'image introuvable ($($image.Path))")
+            }
+            if ($image.Os -eq 'Linux') {
+                if ([string]::IsNullOrWhiteSpace([string]$vm.LinuxAdminUser)) {
+                    $errors.Add("$n : LinuxAdminUser manquant")
+                }
+                $keyPath = Join-Path $HOME ([string]$vm.SshPublicKeyFile)
+                if (-not (Test-Path -LiteralPath $keyPath)) {
+                    $errors.Add("$n : clé SSH publique introuvable ($keyPath)")
+                }
+                elseif ((Get-Content -LiteralPath $keyPath -Raw) -notmatch '^(ssh-ed25519|ssh-rsa|ecdsa-sha2-\S+) \S+') {
+                    $errors.Add("$n : $keyPath n'est pas une clé SSH publique")
+                }
+            }
+            elseif ($image.Os -ne 'Windows') {
+                $errors.Add("$n : système '$($image.Os)' inconnu pour l'image $($vm.Image)")
+            }
         }
 
         if (-not (Test-KerlabIPv4 ([string]$vm.IPAddress))) {
@@ -157,6 +188,10 @@ function Test-KerlabInventory {
     $errors.ToArray()
 }
 
+# ---------------------------------------------------------------------------
+# Fonctions : comparaison
+# ---------------------------------------------------------------------------
+
 function New-KerlabEcart {
     param(
         [string]$Vm,
@@ -174,6 +209,7 @@ function New-KerlabEcart {
         Observe     = "$Observe"
         Ecart       = $Type
         ArretRequis = $ArretRequis
+        Action      = ''
     }
 }
 
@@ -203,7 +239,7 @@ function Compare-KerlabVM {
 
     $mem = Get-VMMemory -VMName $n
     if ($mem.DynamicMemoryEnabled) { $modeObserved = 'Dynamic' } else { $modeObserved = 'Static' }
-    New-KerlabEcart $n 'Memoire.Mode'       $Vm.Memory.Mode      $modeObserved                  'Corrigeable' $true
+    New-KerlabEcart $n 'Memoire.Mode'        $Vm.Memory.Mode      $modeObserved                  'Corrigeable' $true
     New-KerlabEcart $n 'Memoire.DemarrageMB' $Vm.Memory.StartupMB ([int64]($mem.Startup / 1MB)) 'Corrigeable' $true
     # Minimum et maximum n'ont de sens qu'en mémoire dynamique, des deux côtés :
     # une VM statique garde des valeurs par défaut (maximum 1 To) qui ne s'appliquent pas.
@@ -241,6 +277,180 @@ function Compare-KerlabVM {
             New-KerlabEcart $n 'DisqueDonneesGB' $Vm.DataDiskGB $sizeGB 'Structurel'
         }
     }
+}
+
+# ---------------------------------------------------------------------------
+# Fonctions : création
+# ---------------------------------------------------------------------------
+
+function New-KerlabSeedContent {
+    # Fichiers NoCloud (cloud-init) : identité, compte d'administration et réseau de l'invité.
+    param([hashtable]$Vm, [string]$PublicKey)
+    $hostname   = $Vm.Name.ToLowerInvariant()
+    $instanceId = '{0}-{1}' -f $hostname, (Get-Date -Format 'yyyyMMddHHmmss')
+    $dns        = (@($Vm.DnsServers) -join ', ')
+
+    @{
+        'meta-data' = (@(
+            "instance-id: $instanceId"
+            "local-hostname: $hostname"
+        ) -join "`n") + "`n"
+
+        # Le compte existe dans l'image : cloud-init lui ajoute la clé publique.
+        # lock_passwd: false garde le mot de passe pour sudo et la console ;
+        # ssh_pwauth: false interdit l'authentification SSH par mot de passe.
+        'user-data' = (@(
+            '#cloud-config'
+            'users:'
+            "  - name: $($Vm.LinuxAdminUser)"
+            '    groups: [sudo]'
+            '    shell: /bin/bash'
+            '    lock_passwd: false'
+            '    ssh_authorized_keys:'
+            "      - '$PublicKey'"
+            'ssh_pwauth: false'
+        ) -join "`n") + "`n"
+
+        # Pas de « match: macaddress » : une nouvelle VM reçoit une nouvelle adresse MAC.
+        'network-config' = (@(
+            'version: 2'
+            'ethernets:'
+            '  eth0:'
+            '    dhcp4: false'
+            "    addresses: [$($Vm.IPAddress)/$($Vm.PrefixLength)]"
+            '    routes:'
+            '      - to: default'
+            "        via: $($Vm.Gateway)"
+            '    nameservers:'
+            "      addresses: [$dns]"
+        ) -join "`n") + "`n"
+    }
+}
+
+function New-KerlabSeedDisk {
+    # Petit VHDX FAT32 nommé CIDATA, lu par cloud-init (source NoCloud).
+    param([string]$Path, [hashtable]$Files)
+    New-VHD -Path $Path -SizeBytes 64MB -Dynamic -BlockSizeBytes 1MB | Out-Null
+    $mounted = $false
+    try {
+        $disk = Mount-VHD -Path $Path -Passthru | Get-Disk
+        $mounted = $true
+        Initialize-Disk -Number $disk.Number -PartitionStyle MBR
+        $partition = New-Partition -DiskNumber $disk.Number -UseMaximumSize -MbrType FAT32
+        Format-Volume -Partition $partition -FileSystem FAT32 -NewFileSystemLabel 'CIDATA' -Confirm:$false | Out-Null
+        # Lettre attribuée après le formatage, pour que l'Explorateur ne propose pas de formater.
+        $partition | Add-PartitionAccessPath -AssignDriveLetter
+        $letter = (Get-Partition -DiskNumber $disk.Number -PartitionNumber $partition.PartitionNumber).DriveLetter
+        if (-not $letter -or $letter -eq [char]0) { throw 'aucune lettre attribuée au disque NoCloud' }
+
+        # Chemins absolus : les méthodes .NET ignorent le dossier courant de PowerShell.
+        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+        foreach ($fileName in $Files.Keys) {
+            [System.IO.File]::WriteAllText(('{0}:\{1}' -f $letter, $fileName), $Files[$fileName], $utf8NoBom)
+        }
+    }
+    finally {
+        if ($mounted) { Dismount-VHD -Path $Path }
+    }
+}
+
+function New-KerlabLinuxVM {
+    # Construit la VM éteinte, puis la démarre. En cas d'échec, supprime ce que cette exécution a créé.
+    param([hashtable]$Vm, [string]$ImagePath)
+    $n          = $Vm.Name
+    $vmHostPath = (Get-VMHost).VirtualMachinePath
+    $vmRoot     = Join-Path $vmHostPath $n
+    $vhdDir     = Join-Path $vmRoot 'Virtual Hard Disks'
+    $osVhd      = Join-Path $vhdDir "$n-os.vhdx"
+    $seedVhd    = Join-Path $vhdDir "$n-seed.vhdx"
+    $dataVhd    = Join-Path $vhdDir "$n-data.vhdx"
+
+    if (Test-Path -LiteralPath $vmRoot) {
+        throw "le dossier $vmRoot existe déjà : création refusée, rien n'a été modifié."
+    }
+
+    $publicKey = (Get-Content -LiteralPath (Join-Path $HOME $Vm.SshPublicKeyFile) -Raw).Trim()
+    $created   = @{ Folder = $false; VM = $false }
+
+    try {
+        New-Item -ItemType Directory -Path $vhdDir -Force | Out-Null
+        $created.Folder = $true
+
+        # Copie de l'image : elle hérite de l'attribut lecture seule, à retirer.
+        Copy-Item -LiteralPath $ImagePath -Destination $osVhd
+        Set-ItemProperty -LiteralPath $osVhd -Name IsReadOnly -Value $false
+
+        New-KerlabSeedDisk -Path $seedVhd -Files (New-KerlabSeedContent -Vm $Vm -PublicKey $publicKey)
+        if ([int]$Vm.DataDiskGB -gt 0) {
+            New-VHD -Path $dataVhd -SizeBytes ([int64]$Vm.DataDiskGB * 1GB) -Dynamic -BlockSizeBytes 1MB | Out-Null
+        }
+
+        New-VM -Name $n -Generation 2 -Path $vmHostPath -NoVHD `
+            -MemoryStartupBytes ([int64]$Vm.Memory.StartupMB * 1MB) -SwitchName $Vm.SwitchName | Out-Null
+        $created.VM = $true
+
+        Set-VM -Name $n -ProcessorCount $Vm.ProcessorCount -AutomaticCheckpointsEnabled $false `
+            -Notes ("Kerlab-Image={0}`r`nKerlab-Role={1}`r`nKerlab-DeployedOn={2}" -f $Vm.Image, $Vm.Role, (Get-Date -Format 'yyyy-MM-dd'))
+
+        if ($Vm.Memory.Mode -eq 'Dynamic') {
+            Set-VMMemory -VMName $n -DynamicMemoryEnabled $true -Buffer 20 `
+                -MinimumBytes ([int64]$Vm.Memory.MinimumMB * 1MB) `
+                -StartupBytes ([int64]$Vm.Memory.StartupMB * 1MB) `
+                -MaximumBytes ([int64]$Vm.Memory.MaximumMB * 1MB)
+        }
+        else {
+            Set-VMMemory -VMName $n -DynamicMemoryEnabled $false -StartupBytes ([int64]$Vm.Memory.StartupMB * 1MB)
+        }
+
+        # Disques rattachés par Hyper-V : c'est ce qui donne à la VM le droit de les lire.
+        Add-VMHardDiskDrive -VMName $n -Path $osVhd
+        Add-VMHardDiskDrive -VMName $n -Path $seedVhd
+        if ([int]$Vm.DataDiskGB -gt 0) { Add-VMHardDiskDrive -VMName $n -Path $dataVhd }
+
+        $osDrive = Get-VMHardDiskDrive -VMName $n | Where-Object { $_.Path -eq $osVhd }
+        Set-VMFirmware -VMName $n -EnableSecureBoot On -SecureBootTemplate 'MicrosoftUEFICertificateAuthority' -FirstBootDevice $osDrive
+        $firmware = Get-VMFirmware -VMName $n
+        if ("$($firmware.SecureBootTemplate)" -ne 'MicrosoftUEFICertificateAuthority') {
+            throw "modèle Secure Boot non appliqué (observé : $($firmware.SecureBootTemplate))"
+        }
+
+        $nic = Get-VMNetworkAdapter -VMName $n
+        Set-VMNetworkAdapter -VMNetworkAdapter $nic `
+            -MacAddressSpoofing (ConvertTo-KerlabOnOff $Vm.MacAddressSpoofing) `
+            -DhcpGuard (ConvertTo-KerlabOnOff $Vm.DhcpGuard) `
+            -RouterGuard (ConvertTo-KerlabOnOff $Vm.RouterGuard)
+        # Carte neuve en Untagged : le passage direct en accès est accepté.
+        Set-VMNetworkAdapterVlan -VMNetworkAdapter $nic -Access -VlanId $Vm.VlanId
+
+        Start-VM -Name $n
+    }
+    catch {
+        $cause = $_.Exception.Message
+        if ($created.VM) {
+            Stop-VM -Name $n -TurnOff -Force -ErrorAction SilentlyContinue
+            Remove-VM -Name $n -Force -ErrorAction SilentlyContinue
+        }
+        if ($created.Folder) {
+            Remove-Item -LiteralPath $vmRoot -Recurse -Force -ErrorAction SilentlyContinue
+        }
+        throw "création annulée, éléments créés par cette exécution supprimés. Cause : $cause"
+    }
+}
+
+function Wait-KerlabGuestIP {
+    # Attend que l'invité annonce son IP à Hyper-V (échange de paires clé-valeur).
+    param([hashtable]$Vm, [int]$TimeoutSeconds)
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $observed = ''
+    do {
+        $ips = @((Get-VMNetworkAdapter -VMName $Vm.Name).IPAddresses |
+            Where-Object { $_ -match '^\d{1,3}(\.\d{1,3}){3}$' })
+        $observed = $ips -join ', '
+        if ($ips -contains $Vm.IPAddress) { break }
+        Start-Sleep -Seconds 5
+    } while ((Get-Date) -lt $deadline)
+    if (-not $observed) { $observed = "Aucune après $TimeoutSeconds s" }
+    New-KerlabEcart $Vm.Name 'IP (vue par Hyper-V)' $Vm.IPAddress $observed 'A verifier'
 }
 
 # ---------------------------------------------------------------------------
@@ -284,8 +494,39 @@ if ($Name) {
     $vms = @($vms | Where-Object { $_.Name -in $Name })
 }
 
-$results = @(foreach ($vm in $vms) { Compare-KerlabVM -Vm $vm })
+$results = New-Object System.Collections.Generic.List[object]
+$failed  = $false
+
+foreach ($vm in $vms) {
+    $ecarts = @(Compare-KerlabVM -Vm $vm)
+    $toCreate = ($ecarts.Count -eq 1 -and $ecarts[0].Ecart -eq 'A creer')
+    $os = $inventory.Images[$vm.Image].Os
+
+    if ($toCreate -and $os -ne 'Linux') {
+        Write-Warning "$($vm.Name) : la création des VM $os n'est pas prise en charge par cette version du script."
+    }
+    elseif ($toCreate -and $PSCmdlet.ShouldProcess($vm.Name, "Créer la VM depuis l'image $($vm.Image)")) {
+        try {
+            New-KerlabLinuxVM -Vm $vm -ImagePath $inventory.Images[$vm.Image].Path
+            $ecarts[0].Action = 'Créée'
+            $results.Add($ecarts[0])
+            foreach ($ecart in @(Compare-KerlabVM -Vm $vm)) { $results.Add($ecart) }
+            $results.Add((Wait-KerlabGuestIP -Vm $vm -TimeoutSeconds $GuestTimeoutSeconds))
+        }
+        catch {
+            $failed = $true
+            $ecarts[0].Action = 'Échec'
+            $results.Add($ecarts[0])
+            Write-Error "$($vm.Name) : $($_.Exception.Message)" -ErrorAction Continue
+        }
+        continue
+    }
+
+    foreach ($ecart in $ecarts) { $results.Add($ecart) }
+}
+
 $results
 
-if (@($results | Where-Object { $_.Ecart -ne 'Aucun' }).Count -gt 0) { exit 1 }
+if ($failed) { exit 2 }
+if (@($results | Where-Object { $_.Ecart -ne 'Aucun' -and $_.Action -ne 'Créée' }).Count -gt 0) { exit 1 }
 exit 0

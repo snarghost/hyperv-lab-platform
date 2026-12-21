@@ -21,7 +21,7 @@
         DhcpGuard          = $true
         RouterGuard        = $true
         # Clé publique SSH injectée dans les VM Linux (chemin relatif au profil Windows)
-        SshPublicKeyFile  = '.ssh\id_ed25519.pub'
+        SshPublicKeyFile  = '.ssh\kerlab_ed25519.pub'
         LinuxAdminUser    = 'adm-zz'
     }
 
