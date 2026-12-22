@@ -1,7 +1,7 @@
 # hyperv-lab-platform
 > Plateforme de virtualisation Hyper-V qui héberge le système d'information de Kerlab (entreprise fictive) : hôte durci et vérifiable, puis réseau virtuel segmenté, images de référence et déploiement des VM par du code.
 
-**Version :** v1.0.0 en cours de réalisation · **Statut :** hôte Hyper-V vérifié, réseau virtuel segmenté en place, images de référence validées, VM Linux et Windows déployées par inventaire · **Technologies :** Hyper-V (Windows 11 Pro 26H2), WinNAT, VLAN 802.1Q, Windows Server 2025, Ubuntu Server 26.04 LTS, cloud-init, PowerShell 5.1 et 7.6 LTS, NTFS, Git
+**Version :** v1.0.0 en cours de réalisation · **Statut :** hôte Hyper-V vérifié, réseau virtuel segmenté en place, images de référence validées, VM Linux et Windows déployées par inventaire, exploitation documentée et contrôlée par script · **Technologies :** Hyper-V (Windows 11 Pro 26H2), WinNAT, VLAN 802.1Q, Windows Server 2025, Ubuntu Server 26.04 LTS, cloud-init, PowerShell 5.1 et 7.6 LTS, NTFS, Git
 
 ## Contexte
 Kerlab a besoin d'une plateforme pour héberger ses serveurs : contrôleurs de domaine, pare-feu, supervision, détection. Elle doit tourner sur un seul poste physique, rester reproductible et suivre les pratiques d'exploitation d'une entreprise : moindre privilège, relevés avant et après chaque modification, retour arrière prévu, contrôle de conformité automatisé.
@@ -12,7 +12,7 @@ Périmètre de la v1 :
 - le réseau virtuel Kerlab : commutateur interne, NAT, plan d'adressage, VLAN, protection des cartes réseau, mise en conformité par script (**réalisé**) ;
 - les images de référence Windows Server 2025 (Core et expérience de bureau) et Ubuntu Server 26.04 (**réalisé**) ;
 - le déploiement des VM par un inventaire et un script idempotent (**réalisé**) ;
-- l'exploitation courante : points de contrôle, exports, mises à jour (**à venir**).
+- l'exploitation courante : points de contrôle, exports, restauration, mises à jour, contrôle par script (**réalisé**).
 
 ## Architecture
 ![Architecture de la plateforme](docs/img/architecture.svg)
@@ -28,6 +28,7 @@ Périmètre de la v1 :
 | Sortie Internet | Traduction d'adresses des VM du siège, passerelle provisoire du VLAN des serveurs | WinNAT `Kerlab-NAT` (`10.10.0.0/16`), carte `vEthernet (Kerlab-LAN)` en `10.10.10.1/24` | Hôte |
 | Inventaire des VM | État voulu de chaque VM : image, VLAN, adresse, mémoire, disque de données, registre | Fichier de données PowerShell (PSD1) | `inventory/kerlab-vms.psd1` |
 | Déploiement | Création, contrôle et correction des VM selon l'inventaire | `New-KerlabVM.ps1`, cloud-init (NoCloud), `unattend.xml`, PowerShell Direct | Dépôt `scripts/` |
+| Contrôle d'exploitation | Points de contrôle oubliés, âge des exports, expiration des évaluations, surallocation des disques | `Test-KerlabOperations.ps1`, lecture seule | Dépôt `scripts/` |
 | VM Linux (standard) | Serveurs Linux de Kerlab | Ubuntu Server 26.04 LTS, génération 2, Secure Boot, VHDX dynamique, mémoire dynamique, accès SSH par clé | `C:\Hyper-V\VMs\KER-<RÔLE><NN>\` |
 | VM Windows (standard) | Serveurs Windows de Kerlab | Windows Server 2025 Standard Core, génération 2, Secure Boot, mémoire statique, disque de données séparé | `C:\Hyper-V\VMs\KER-<RÔLE><NN>\` |
 
@@ -53,6 +54,10 @@ Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont
 - Premier démarrage Windows sans intervention (`unattend.xml` : nom, mot de passe demandé à l'exécution, région et clavier français, langue anglaise), puis configuration par PowerShell Direct (adresse, disque de données, activation) et suppression du fichier de réponses.
 - VM Linux configurées par cloud-init : adresse fixe, clé SSH dédiée au lab, authentification SSH par mot de passe interdite.
 - Correction des écarts : corrections à chaud vérifiées par une nouvelle comparaison ; arrêt d'une VM démarrée seulement après confirmation ou avec `-Force`, jamais depuis une tâche sans opérateur ; écarts structurels signalés, jamais corrigés par recréation.
+- Points de contrôle de production imposés par l'inventaire, après avoir constaté que Hyper-V avait laissé toutes les VM en mode standard (capture de la mémoire) ; retour arrière et fusion à chaud vérifiés sur un serveur Windows.
+- Export à chaud d'un serveur Windows (16,4 Go en 2 min 48 s) et restauration prouvée sur une copie isolée du réseau (import en 4 min 10 s, données relues).
+- Mise à jour d'un serveur Linux avec retour arrière prêt : nouveau noyau, services et intégration Hyper-V vérifiés avant la suppression du point de contrôle.
+- Script de contrôle de l'exploitation, en lecture seule, qui distingue un écart (code `1`) d'un contrôle impossible (code `2`) ; vérifié sous PowerShell 5.1 et 7.6 et sur un écart provoqué.
 - Normalisation du dépôt : fins de ligne (`.gitattributes`), encodage UTF-8 avec BOM pour PowerShell (`.editorconfig`, `.vscode/settings.json`), PowerShell 7.6 LTS épinglé sur le poste d'administration.
 
 ## Compétences mises en œuvre
@@ -62,7 +67,7 @@ Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont
 - **Systèmes Windows :** Windows Server 2025 Core, Sysprep, fichier de réponses `unattend.xml`, PowerShell Direct, licences d'évaluation et activation, fonctionnalités optionnelles, CIM, services, gestion du stockage, cycle de support des versions.
 - **Sécurité :** sécurité de niveau 2 (usurpation MAC, DHCP et routeurs pirates, limites face à l'empoisonnement ARP), moindre privilège, ACL NTFS par SID, jeton filtré et élévation, détection et correction d'une dérive de configuration, chaîne de confiance (signature GPG, empreintes, Secure Boot), comptes virtuels des VM.
 - **Automatisation :** PowerShell compatible 5.1 et 7, inventaire déclaratif (état voulu), contrôles de conformité renvoyant des objets et un code de sortie, scripts idempotents avec `-WhatIf` et confirmation, annulation sur échec, aide intégrée.
-- **Exploitation :** relevés avant et après, sauvegarde avant modification, retour arrière, runbooks, décisions tracées par ADR.
+- **Exploitation :** relevés avant et après, sauvegarde avant modification, retour arrière, points de contrôle de production (VSS), export et restauration testée, délais de reprise mesurés, gestion des mises à jour, mesure des ressources et de la surallocation, runbooks, décisions tracées par ADR.
 
 ## Choix techniques
 | Décision | Résumé | ADR |
@@ -75,6 +80,7 @@ Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont
 | Réseau virtuel | Commutateur interne et NAT dédié, hôte passerelle provisoire en accès VLAN 10, profil de protection des cartes | [ADR-006](docs/decisions/ADR-006-reseau-virtuel-kerlab.md) |
 | Images de référence | Copies complètes d'images généralisées, une source par système conservée hors service | [ADR-007](docs/decisions/ADR-007-images-de-reference.md) |
 | Déploiement des VM | Inventaire PSD1, écarts corrigés ou signalés, arrêt seulement autorisé, aucun secret stocké | [ADR-008](docs/decisions/ADR-008-deploiement-par-inventaire.md) |
+| Protection des VM | Points de contrôle de production, export des seules VM qui ne se reconstruisent pas, règle par VM dans l'inventaire | [ADR-009](docs/decisions/ADR-009-protection-des-vm.md) |
 | Adressage | Un /24 par VLAN, troisième octet = VLAN | [Plan d'adressage](docs/plan-adressage.md) |
 | Nommage | VM `KER-<RÔLE><NN>`, nom d'hôte en minuscules, comptes d'administration nominatifs | [Conventions](docs/conventions-nommage.md) |
 
@@ -99,6 +105,12 @@ Les VM se contrôlent par rapport à l'inventaire, sans rien modifier :
 ```
 **Résultat attendu :** toutes les lignes à `Aucun` et le code de sortie `0`. Une VM absente apparaît `A creer` ; un écart apparaît `Corrigeable` ou `Structurel` (code `1`).
 
+L'exploitation se contrôle de la même façon :
+```powershell
+.\scripts\Test-KerlabOperations.ps1 | Format-Table -AutoSize ; $LASTEXITCODE
+```
+**Résultat attendu :** toutes les lignes à `OK` et le code de sortie `0`. Le code `1` signale un écart, le code `2` un contrôle impossible.
+
 Une VM Linux créée à la main se vérifie selon la section « Vérification » du [runbook de création](docs/runbooks/creation-vm-linux-generation2.md) : système, pilotes Hyper-V, Secure Boot, services d'intégration, mémoire attribuée, ACE du compte virtuel sur le disque, arrêt propre.
 
 Une image de référence se valide sur un clone, selon la section « Vérification » du [runbook des images](docs/runbooks/images-de-reference.md#vérification). La copie Ubuntu se contrôle aussi avant son arrêt : `sudo bash prepare-linux-image.sh --check` (code de sortie `0` attendu).
@@ -115,7 +127,9 @@ Une image de référence se valide sur un clone, selon la section « Vérificati
 - [Dépannage du réseau virtuel](docs/runbooks/reseau-virtuel-kerlab.md#dépannage) : VLAN, NAT, usurpation MAC, DHCP pirate
 - [Mise à jour des images de référence](docs/runbooks/images-de-reference.md#mise-à-jour-dune-image) et [dépannage des clones](docs/runbooks/images-de-reference.md#dépannage)
 - [Correction des écarts des VM et dépannage du déploiement](docs/runbooks/deploiement-vm.md#dépannage)
-- Sauvegarde, restauration, points de contrôle et mises à jour : à venir avec le jalon d'exploitation.
+- [Points de contrôle, mises à jour et contrôle régulier](docs/runbooks/maintenance-vm.md)
+- [Export et restauration d'une VM](docs/runbooks/export-restauration-vm.md)
+- [Remplacement d'un serveur Windows d'évaluation](docs/runbooks/remplacement-serveur-evaluation.md) : procédure définie, pas encore éprouvée
 
 ## Structure du dépôt
 ```
@@ -125,16 +139,17 @@ hyperv-lab-platform/
 ├── docs/
 │   ├── conventions-nommage.md
 │   ├── plan-adressage.md
-│   ├── decisions/       # ADR-001 à ADR-008
+│   ├── decisions/       # ADR-001 à ADR-009
 │   ├── img/             # schéma d'architecture
-│   └── runbooks/        # installation de l'hôte, réseau virtuel, images de référence, déploiement des VM, création d'une VM Linux, dépannage des ACL
+│   └── runbooks/        # installation de l'hôte, réseau virtuel, images de référence, déploiement, maintenance, export et remplacement des VM, création d'une VM Linux, dépannage des ACL
 ├── inventory/
 │   └── kerlab-vms.psd1  # état voulu des VM
 ├── scripts/
 │   ├── New-KerlabVM.ps1
 │   ├── prepare-linux-image.sh
 │   ├── Set-KerlabNetwork.ps1
-│   └── Test-KerlabHost.ps1
+│   ├── Test-KerlabHost.ps1
+│   └── Test-KerlabOperations.ps1
 ├── .vscode/settings.json
 ├── .editorconfig
 ├── .gitattributes
@@ -151,6 +166,7 @@ Le lab reproduit les pratiques de production quand elles coûtent peu. Les écar
 | Un seul hôte, sans cluster | Cluster de basculement, Live Migration avant les mises à jour |
 | Système et VM sur le même disque physique | Volumes dédiés aux VM, stockage partagé (SAN ou iSCSI) |
 | Sauvegardes sur la même machine | Règle 3-2-1 : trois copies, deux supports, une hors site |
+| Exports complets lancés à la main, jusqu'à 30 jours de données exposées | Outil de sauvegarde dédié : copies incrémentales quotidiennes, rétention, restauration d'un fichier, essais planifiés |
 | Un seul administrateur : durcissement NTFS surtout préventif | Plusieurs administrateurs, groupes dédiés, modèle en tiers |
 | Chiffrement BitLocker de l'hôte non vérifié | Volumes chiffrés, clés de récupération sous séquestre |
 | Contrôle de conformité lancé à la main | Contrôle planifié et remonté dans la supervision |
@@ -170,7 +186,7 @@ Le lab reproduit les pratiques de production quand elles coûtent peu. Les écar
 | Contrôle de conformité des VM lancé à la main | Exécution planifiée sans `-Force`, écarts remontés dans la supervision, corrections dans une fenêtre de maintenance |
 
 ## Limites et évolutions
-- **v1 (en cours) :** exploitation (points de contrôle, exports, mises à jour), tests Pester.
+- **v1 (en cours) :** tests Pester, publication de la version.
 - **v2 :** cluster de basculement Hyper-V imbriqué (deux hôtes, cible iSCSI, Live Migration).
 - **v3 :** images reproductibles construites avec Packer.
 
