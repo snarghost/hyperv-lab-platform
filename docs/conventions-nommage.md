@@ -35,7 +35,7 @@ Un nouveau rôle s'ajoute à ce tableau avant la création de la première VM qu
 | Images d'installation | `D:\Hyper-V\ISO\`, nom d'origine de l'éditeur conservé |
 | Images de référence (ADR-007) | `D:\Hyper-V\Images\<système>-<édition>-<version ou build>-<AAAAMMJJ>.vhdx`, en lecture seule |
 | VM sources des images | `D:\Hyper-V\Images\KER-IMG<NN>\` |
-| Exports | `D:\Hyper-V\Exports\<NOM-VM>\<AAAA-MM-JJ>\` |
+| Exports (ADR-009) | `D:\Hyper-V\Exports\<AAAA-MM-JJ>\<NOM-VM>\` ; le dossier de la VM est créé par `Export-VM` |
 
 ## Déploiement (voir ADR-008)
 | Élément | Convention |
@@ -44,6 +44,9 @@ Un nouveau rôle s'ajoute à ce tableau avant la création de la première VM qu
 | Clés d'images | `<système>-<version ou édition>` : `ws2025-core`, `ws2025-desktop`, `ubuntu-2604` |
 | Notes de la VM | `Kerlab-Image=<clé>`, `Kerlab-Role=<rôle>`, `Kerlab-DeployedOn=<AAAA-MM-JJ>`, écrites à la création |
 | Registre de l'inventaire | `DeployedOn` et, pour Windows, `EvalExpiresOn` (date d'expiration de l'évaluation), au format `AAAA-MM-JJ` |
+| Protection de la VM (ADR-009) | `CheckpointType` (`Production` ou `ProductionOnly`) et `ExportMaxAgeDays` (âge maximal du dernier export en jours, `0` = aucun export exigé) |
+| Points de contrôle | `avant-<opération>-<AAAA-MM-JJ>`, par exemple `avant-maj-2026-12-22` ; supprimés dès la validation |
+| Copie d'essai de restauration | `<NOM-VM>-RESTAURE`, sans réseau, supprimée à la fin de l'essai |
 | Clé SSH du lab | `%USERPROFILE%\.ssh\kerlab_ed25519`, distincte des clés personnelles (GitHub) ; seule la partie publique est injectée |
 
 ## Réseau virtuel (voir ADR-006)
