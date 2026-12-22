@@ -508,7 +508,8 @@ function New-KerlabGuestVM {
             -MemoryStartupBytes ([int64]$Vm.Memory.StartupMB * 1MB) -SwitchName $Vm.SwitchName | Out-Null
         $created.VM = $true
 
-        Set-VM -Name $n -ProcessorCount $Vm.ProcessorCount -AutomaticCheckpointsEnabled $false -CheckpointType $Vm.CheckpointType `            -Notes ("Kerlab-Image={0}`r`nKerlab-Role={1}`r`nKerlab-DeployedOn={2}" -f $Vm.Image, $Vm.Role, (Get-Date -Format 'yyyy-MM-dd'))
+        Set-VM -Name $n -ProcessorCount $Vm.ProcessorCount -AutomaticCheckpointsEnabled $false -CheckpointType $Vm.CheckpointType `
+            -Notes ("Kerlab-Image={0}`r`nKerlab-Role={1}`r`nKerlab-DeployedOn={2}" -f $Vm.Image, $Vm.Role, (Get-Date -Format 'yyyy-MM-dd'))
 
         Set-KerlabVMMemory -Vm $Vm
 
