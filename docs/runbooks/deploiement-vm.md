@@ -28,11 +28,12 @@ Ajouter une entrée dans `VMs` ; les valeurs absentes viennent de `Defaults`.
     IPAddress  = '10.10.10.20'
     Memory     = @{ Mode = 'Static'; StartupMB = 4096 }
     DataDiskGB = 50
+    ExportMaxAgeDays = 30        # 0 seulement si la VM se reconstruit sans perte
     DeployedOn = $null
     EvalExpiresOn = $null
 }
 ```
-Règles : nom `KER-<RÔLE><NN>` unique ([conventions](../conventions-nommage.md)) ; adresse unique, dans la plage des adresses fixes `.10` à `.99` du [plan d'adressage](../plan-adressage.md) ; aucun secret.
+Règles : nom `KER-<RÔLE><NN>` unique ([conventions](../conventions-nommage.md)) ; adresse unique, dans la plage des adresses fixes `.10` à `.99` du [plan d'adressage](../plan-adressage.md) ; aucun secret. `CheckpointType` vaut `Production` par défaut et `ProductionOnly` pour une base de données ; `Standard` est refusé ([ADR-009](../decisions/ADR-009-protection-des-vm.md)).
 
 ### 2. Simuler
 ```powershell
@@ -45,14 +46,14 @@ Attendu : « What If » pour la création, ligne `Existence` en `A creer`, code 
 .\scripts\New-KerlabVM.ps1 -Name KER-FS01 | Format-Table -AutoSize; $LASTEXITCODE
 ```
 Le script copie l'image, construit la VM éteinte, injecte l'identité de l'invité, démarre la VM, puis vérifie :
-- côté Hyper-V : génération, image, vCPU, mémoire, commutateur, VLAN, protections, disque de données ;
+- côté Hyper-V : génération, image, vCPU, type de point de contrôle, mémoire, commutateur, VLAN, protections, disque de données ;
 - côté invité Windows (PowerShell Direct) : nom, région, clavier, adresse, suppression de `unattend.xml`, volume de données, licence ;
 - l'adresse annoncée par l'invité à Hyper-V.
 
 Attendu : `Créée`, toutes les lignes à `Aucun`, code `0`.
 
 ### 4. Remplir le registre
-Reporter dans l'entrée de la VM la date du jour dans `DeployedOn` et, pour Windows, la date de la ligne `Registre.EvalExpiresOn` dans `EvalExpiresOn`. Valider l'inventaire par un commit.
+Reporter dans l'entrée de la VM la date du jour dans `DeployedOn` et, pour Windows, la date de la ligne `Registre.EvalExpiresOn` dans `EvalExpiresOn`. Valider l'inventaire par un commit. Si `ExportMaxAgeDays` est supérieur à 0, faire le premier [export](export-restauration-vm.md) dès que le serveur est configuré.
 
 ### 5. Premier accès
 - Linux : `ssh -i "$HOME\.ssh\kerlab_ed25519" adm-<initiales>@<adresse>`. Comparer l'empreinte affichée à la première connexion à celle de la console de la VM avant de l'accepter.
@@ -68,7 +69,7 @@ Reporter dans l'entrée de la VM la date du jour dans `DeployedOn` et, pour Wind
   ```powershell
   .\scripts\New-KerlabVM.ps1 -Name <NOM-VM> -Force | Format-Table -AutoSize
   ```
-- Un écart `Structurel` (génération, image, taille du disque de données) n'est jamais corrigé : remplacer la VM côte à côte (nouvelle VM, reprise des données ou du rôle, bascule, retrait de l'ancienne).
+- Un écart `Structurel` (génération, image, taille du disque de données) n'est jamais corrigé : remplacer la VM côte à côte, selon la méthode du [runbook de remplacement](remplacement-serveur-evaluation.md).
 
 ## Vérification
 ```powershell
@@ -77,7 +78,7 @@ Reporter dans l'entrée de la VM la date du jour dans `DeployedOn` et, pour Wind
 Attendu : aucune création ni correction, toutes les lignes à `Aucun`, code `0`. Codes de sortie : `0` conforme, `1` au moins un écart, `2` inventaire invalide ou échec.
 
 ## Retour arrière
-Supprimer une VM déployée (ses données sont perdues : exporter avant si besoin) :
+Supprimer une VM déployée (ses données sont perdues : [exporter](export-restauration-vm.md) avant si besoin) :
 ```powershell
 $vm = 'KER-FS01'
 Stop-VM -Name $vm -WhatIf; Remove-VM -Name $vm -WhatIf
