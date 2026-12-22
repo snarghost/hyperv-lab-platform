@@ -17,6 +17,7 @@
         DnsServers        = @('1.1.1.1', '9.9.9.9')   # Résolveurs publics jusqu'au DNS interne (P2)
         ProcessorCount    = 2
         CheckpointType    = 'Production'          # Cohérent (VSS), sans la mémoire ; jamais Standard sur un serveur
+        ExportMaxAgeDays  = 30                    # Âge maximal du dernier export, en jours ; 0 = aucun export exigé
         # Profil de protection des cartes (ADR-006)
         MacAddressSpoofing = $false
         DhcpGuard          = $true
@@ -34,6 +35,7 @@
             IPAddress   = '10.10.10.11'
             Memory      = @{ Mode = 'Dynamic'; StartupMB = 2048; MinimumMB = 512; MaximumMB = 4096 }
             DataDiskGB  = 0
+            ExportMaxAgeDays = 0                 # Aucune donnée : la VM se reconstruit depuis l'inventaire
             # Registre : rempli après le déploiement
             DeployedOn  = '2026-12-21'
         }
