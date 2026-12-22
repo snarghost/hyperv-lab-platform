@@ -16,6 +16,7 @@
         Gateway           = '10.10.10.1'
         DnsServers        = @('1.1.1.1', '9.9.9.9')   # Résolveurs publics jusqu'au DNS interne (P2)
         ProcessorCount    = 2
+        CheckpointType    = 'Production'          # Cohérent (VSS), sans la mémoire ; jamais Standard sur un serveur
         # Profil de protection des cartes (ADR-006)
         MacAddressSpoofing = $false
         DhcpGuard          = $true

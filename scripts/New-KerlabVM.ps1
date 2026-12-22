@@ -22,7 +22,7 @@
 
     Une VM existante n'est jamais supprimée ni recréée. Ses écarts corrigeables sont corrigés,
     puis vérifiés par une nouvelle comparaison :
-      à chaud    : commutateur, VLAN, protections des cartes, ajout du disque de données ;
+      à chaud    : commutateur, VLAN, protections des cartes, type de point de contrôle, ajout du disque de données ;
       VM arrêtée : vCPU et mémoire. Une VM éteinte est corrigée directement. Une VM démarrée
                    n'est arrêtée (arrêt propre de l'invité, puis redémarrage) qu'après
                    confirmation, ou avec -Force. Sans confirmation possible (tâche planifiée),
@@ -196,6 +196,7 @@ function Test-KerlabInventory {
         }
 
         if ([int]$vm.ProcessorCount -lt 1) { $errors.Add("$n : ProcessorCount doit être au moins 1") }
+        if ($vm['CheckpointType'] -notin @('Production', 'ProductionOnly')) { $errors.Add("$n : CheckpointType doit valoir Production ou ProductionOnly") }
 
         $mem = $vm.Memory
         if ($null -eq $mem -or -not $mem.ContainsKey('Mode') -or -not $mem.ContainsKey('StartupMB')) {
@@ -266,6 +267,7 @@ function Compare-KerlabVM {
     New-KerlabEcart $n 'Image' $Vm.Image $imageObserved 'Structurel'
 
     New-KerlabEcart $n 'ProcessorCount' $Vm.ProcessorCount $vmObj.ProcessorCount 'Corrigeable' $true
+    New-KerlabEcart $n 'PointsDeControle' $Vm.CheckpointType $vmObj.CheckpointType 'Corrigeable'
 
     $mem = Get-VMMemory -VMName $n
     if ($mem.DynamicMemoryEnabled) { $modeObserved = 'Dynamic' } else { $modeObserved = 'Static' }
@@ -506,8 +508,7 @@ function New-KerlabGuestVM {
             -MemoryStartupBytes ([int64]$Vm.Memory.StartupMB * 1MB) -SwitchName $Vm.SwitchName | Out-Null
         $created.VM = $true
 
-        Set-VM -Name $n -ProcessorCount $Vm.ProcessorCount -AutomaticCheckpointsEnabled $false `
-            -Notes ("Kerlab-Image={0}`r`nKerlab-Role={1}`r`nKerlab-DeployedOn={2}" -f $Vm.Image, $Vm.Role, (Get-Date -Format 'yyyy-MM-dd'))
+        Set-VM -Name $n -ProcessorCount $Vm.ProcessorCount -AutomaticCheckpointsEnabled $false -CheckpointType $Vm.CheckpointType `            -Notes ("Kerlab-Image={0}`r`nKerlab-Role={1}`r`nKerlab-DeployedOn={2}" -f $Vm.Image, $Vm.Role, (Get-Date -Format 'yyyy-MM-dd'))
 
         Set-KerlabVMMemory -Vm $Vm
 
@@ -679,6 +680,9 @@ function Repair-KerlabVM {
             switch ($ecart.Element) {
                 'Commutateur' {
                     Connect-VMNetworkAdapter -VMNetworkAdapter $nic -SwitchName $Vm.SwitchName
+                }
+                'PointsDeControle' {
+                    Set-VM -Name $n -CheckpointType $Vm.CheckpointType
                 }
                 'VLAN' {
                     # Depuis un trunk, le passage direct en accès est refusé (0x80070057).
