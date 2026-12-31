@@ -40,7 +40,9 @@ Convention : **troisième octet = identifiant de VLAN** (`10.10.<VLAN>.0/24`).
 | Adresse | Machine | VLAN |
 |---|---|---|
 | `10.10.10.1` | hôte Hyper-V, carte `vEthernet (Kerlab-LAN)` (passerelle provisoire) | 10 |
-| `10.10.10.10` | `KER-TST01` (VM d'essai) | 10 |
+| `10.10.10.11` | `KER-TST01` (VM d'essai Linux) | 10 |
+| `10.10.10.12` | `KER-TST02` (VM d'essai Windows) | 10 |
+| `10.10.10.90` | adresse provisoire des VM sources pendant la construction d'une image | 10 |
 
 ## Réalisation sur la plateforme
 - Commutateur interne `Kerlab-LAN` ; NAT `Kerlab-NAT` sur `10.10.0.0/16` ; l'hôte est la passerelle du VLAN 10 ([ADR-006](decisions/ADR-006-reseau-virtuel-kerlab.md)).

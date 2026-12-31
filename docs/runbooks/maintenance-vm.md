@@ -101,6 +101,8 @@ Après vérification, supprimer le point de contrôle (étape 4) et chercher la 
 
 Codes de sortie : `0` conforme, `1` au moins un écart, `2` contrôle impossible.
 
+Pour contrôler en une fois l'hôte, le réseau, les VM et l'exploitation, VM démarrées : `.\tests\Invoke-KerlabTest.ps1 -Scope Platform` ([ADR-010](../decisions/ADR-010-strategie-de-tests.md)).
+
 ## Dépannage
 | Symptôme | Diagnostic | Cause probable | Résolution |
 |---|---|---|---|
