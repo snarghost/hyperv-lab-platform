@@ -14,7 +14,7 @@ Contraintes :
 ## Options envisagées
 1. **Format de l'inventaire**
    - **PSD1** (fichier de données PowerShell) : lu nativement par `Import-PowerShellDataFile` sous 5.1 et 7.6, sans exécution de code ; accepte les commentaires.
-   - **JSON** : universel, mais sans commentaires ; l'outil d'automatisation du projet P5 (Ansible) aura son propre inventaire.
+   - **JSON** : universel, mais sans commentaires ; l'outil du futur projet d'automatisation (Ansible) aura son propre inventaire.
 2. **Traitement des écarts**
    - recréer la VM dès qu'elle diffère de l'inventaire : simple, mais destructeur ;
    - corriger ce qui peut l'être sans recréer et signaler le reste.
@@ -52,6 +52,6 @@ Procédure : [runbook de déploiement des VM](../runbooks/deploiement-vm.md).
   - une VM créée hors du script n'a pas de notes de provenance : son image apparaît « Inconnue » (écart structurel signalé) ;
   - un échec après le démarrage laisse la VM en place, pour le diagnostic.
 - **Ce qu'il faudra réévaluer, et quand :**
-  - au projet d'identité Windows (P2) : jonction au domaine, rôles, compte d'administration nominatif sous Windows ;
-  - au projet d'automatisation (P5) : configuration de l'invité par Ansible, inventaire partagé, tests Pester et analyse statique en intégration continue ;
-  - à la supervision (P3) : exécution planifiée sans `-Force` et remontée des écarts et des dates d'expiration.
+  - au projet d'identité Windows : jonction au domaine, rôles, compte d'administration nominatif sous Windows ;
+  - au projet d'automatisation : configuration de l'invité par Ansible, inventaire partagé, tests et analyse statique en intégration continue ;
+  - à la supervision : exécution planifiée sans `-Force` et remontée des écarts et des dates d'expiration.

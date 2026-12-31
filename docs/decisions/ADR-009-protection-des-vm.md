@@ -44,6 +44,6 @@ Procédures : [maintenance des VM](../runbooks/maintenance-vm.md), [export et re
   - exports et VM dans la même machine : un vol, un incendie ou un rançongiciel atteint les deux ;
   - exports lancés à la main ; le script contrôle leur présence et leur date, pas leur contenu.
 - **Ce qu'il faudra réévaluer, et quand :**
-  - au projet d'identité Windows (P2) : âge maximal des exports, puis sauvegarde par un outil dédié et restauration d'objets d'annuaire ;
-  - à la supervision (P3) : exécution planifiée du contrôle et alertes ;
-  - au projet cloud (P6) : copie hors site.
+  - au projet d'identité Windows : âge maximal des exports, puis sauvegarde par un outil dédié et restauration d'objets d'annuaire ;
+  - à la supervision : exécution planifiée du contrôle et alertes ;
+  - au projet cloud : copie hors site.

@@ -50,6 +50,6 @@ Paramètres de l'hôte : `VirtualMachinePath` et `VirtualHardDiskPath` = `C:\Hyp
   - les sauvegardes restent sur la même machine. La règle 3-2-1 (trois copies, deux supports, une hors site) n'est pas respectée ;
   - la capacité du NVMe limite le nombre de VM : il faut n'allumer et ne conserver que ce que le projet exige.
 - **Ce qu'il faudra réévaluer, et quand :**
-  - P2 et P4 : capacité restante sur `C:` (contrôleurs de domaine, Wazuh) ;
-  - P3 : supervision du seuil des 70 Go libres ;
-  - P0 v2 : stockage partagé iSCSI (Internet Small Computer Systems Interface) pour le cluster.
+  - aux projets d'identité Windows et de détection : capacité restante sur `C:` (contrôleurs de domaine, Wazuh) ;
+  - au projet de supervision : alerte sur le seuil des 70 Go libres ;
+  - à la v2 de cette plateforme : stockage partagé iSCSI (Internet Small Computer Systems Interface) pour le cluster.

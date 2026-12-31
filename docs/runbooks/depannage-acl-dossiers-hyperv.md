@@ -78,7 +78,7 @@ On restaure depuis le dossier **parent** de celui qui a été sauvegardé.
 ## Prévention
 - Déposer les fichiers (ISO, VHDX) depuis une session élevée : `Copy-Item <source> D:\Hyper-V\ISO\`.
 - Ne pas parcourir ces dossiers avec l'Explorateur sans élévation ; ne jamais valider le bouton « Continuer ».
-- Lancer `Test-KerlabHost.ps1` après toute intervention sur l'hôte, et régulièrement (supervision prévue en P3).
+- Lancer `Test-KerlabHost.ps1` après toute intervention sur l'hôte, et régulièrement (à planifier avec le projet de supervision).
 
 ## Dépannage
 | Symptôme | Diagnostic | Cause probable | Résolution |

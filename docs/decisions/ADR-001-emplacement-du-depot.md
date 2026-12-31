@@ -41,5 +41,5 @@ La règle s'applique à tout dépôt dont le code s'exécute sous Windows.
   - les fins de ligne sont fixées par `.gitattributes` : CRLF pour les fichiers PowerShell, LF pour Markdown, JSON et YAML ;
   - depuis WSL, ce dépôt se pilote avec `git.exe -C 'C:\projets\hyperv-lab-platform'`, jamais avec le Git de Linux via `/mnt/c`.
 - **À réévaluer, et quand :**
-  - l'encodage des scripts (PowerShell 7, ou UTF-8 avec BOM (Byte Order Mark) pour Windows PowerShell 5.1) : au jalon d'architecture Hyper-V ;
+  - l'encodage des scripts (PowerShell 7, ou UTF-8 avec BOM (Byte Order Mark) pour Windows PowerShell 5.1) : avant l'écriture du premier script (décidé depuis dans l'[ADR-003](ADR-003-scripts-powershell.md)) ;
   - la signature des scripts et le passage à `AllSigned` : quand une PKI interne sera disponible (AD CS (Active Directory Certificate Services), projet `active-directory-infrastructure`).

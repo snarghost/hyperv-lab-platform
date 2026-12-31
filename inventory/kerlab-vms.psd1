@@ -1,7 +1,7 @@
 ﻿# Inventaire des VM Kerlab : état voulu, lu par scripts/New-KerlabVM.ps1.
 # Aucun secret ici : les mots de passe sont demandés à l'exécution.
 @{
-    # Images de référence (jalon 4, ADR-007), en lecture seule sur D:.
+    # Images de référence (ADR-007), en lecture seule sur D:.
     Images = @{
         'ws2025-core'    = @{ Os = 'Windows'; Path = 'D:\Hyper-V\Images\ws2025-std-core-26100.34034-20261217.vhdx' }
         'ws2025-desktop' = @{ Os = 'Windows'; Path = 'D:\Hyper-V\Images\ws2025-std-desktop-26100.34034-20261218.vhdx' }
@@ -14,7 +14,7 @@
         VlanId            = 10
         PrefixLength      = 24
         Gateway           = '10.10.10.1'
-        DnsServers        = @('1.1.1.1', '9.9.9.9')   # Résolveurs publics jusqu'au DNS interne (P2)
+        DnsServers        = @('1.1.1.1', '9.9.9.9')   # Résolveurs publics jusqu'au DNS interne de l'annuaire
         ProcessorCount    = 2
         CheckpointType    = 'Production'          # Cohérent (VSS), sans la mémoire ; jamais Standard sur un serveur
         ExportMaxAgeDays  = 30                    # Âge maximal du dernier export, en jours ; 0 = aucun export exigé

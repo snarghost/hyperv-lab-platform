@@ -52,6 +52,6 @@ Les VM accèdent à leurs propres fichiers par leur compte virtuel `NT VIRTUAL M
   - ouvrir ces dossiers dans l'Explorateur sans élévation propose un bouton « Continuer », qui ajoute une ACE nominative et annule le durcissement. Détection et correction : [runbook de dépannage](../runbooks/depannage-acl-dossiers-hyperv.md) ;
   - un VHDX copié à la main n'a pas l'ACE du compte virtuel de la VM : la VM refuse de démarrer (« accès refusé »). On rattache le disque par Hyper-V (`Add-VMHardDiskDrive`), qui pose l'ACE.
 - **Ce qu'il faudra réévaluer, et quand :**
-  - avec le domaine Active Directory (P2) : remplacer le groupe local Administrateurs par un groupe d'administration dédié, dans un modèle en tiers ;
-  - avec le stockage partagé du cluster (P0 v2) : définir les permissions sur le volume partagé ;
+  - avec le domaine Active Directory : remplacer le groupe local Administrateurs par un groupe d'administration dédié, dans un modèle en tiers ;
+  - avec le stockage partagé du cluster (v2 de cette plateforme) : définir les permissions sur le volume partagé ;
   - l'activation de BitLocker sur les volumes de l'hôte, en complément.
