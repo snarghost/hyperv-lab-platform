@@ -1,7 +1,7 @@
 # hyperv-lab-platform
 > Plateforme de virtualisation Hyper-V qui héberge le système d'information de Kerlab (entreprise fictive) : hôte durci et vérifiable, puis réseau virtuel segmenté, images de référence et déploiement des VM par du code.
 
-**Version :** v1.0.0 en cours de réalisation · **Statut :** hôte Hyper-V vérifié, réseau virtuel segmenté en place, images de référence validées, VM Linux et Windows déployées par inventaire, exploitation documentée et contrôlée par script · **Technologies :** Hyper-V (Windows 11 Pro 26H2), WinNAT, VLAN 802.1Q, Windows Server 2025, Ubuntu Server 26.04 LTS, cloud-init, PowerShell 5.1 et 7.6 LTS, NTFS, Git
+**Version :** v1.0.0 ([journal des versions](CHANGELOG.md)) · **Statut :** hôte vérifié, réseau segmenté, images de référence validées, VM Linux et Windows déployées par inventaire, exploitation contrôlée par script, code et plateforme couverts par des tests · **Technologies :** Hyper-V (Windows 11 Pro 26H2), WinNAT, VLAN 802.1Q, Windows Server 2025, Ubuntu Server 26.04 LTS, cloud-init, PowerShell 5.1 et 7.6 LTS, Pester 6.3, NTFS, Git
 
 ## Contexte
 Kerlab a besoin d'une plateforme pour héberger ses serveurs : contrôleurs de domaine, pare-feu, supervision, détection. Elle doit tourner sur un seul poste physique, rester reproductible et suivre les pratiques d'exploitation d'une entreprise : moindre privilège, relevés avant et après chaque modification, retour arrière prévu, contrôle de conformité automatisé.
@@ -12,7 +12,8 @@ Périmètre de la v1 :
 - le réseau virtuel Kerlab : commutateur interne, NAT, plan d'adressage, VLAN, protection des cartes réseau, mise en conformité par script (**réalisé**) ;
 - les images de référence Windows Server 2025 (Core et expérience de bureau) et Ubuntu Server 26.04 (**réalisé**) ;
 - le déploiement des VM par un inventaire et un script idempotent (**réalisé**) ;
-- l'exploitation courante : points de contrôle, exports, restauration, mises à jour, contrôle par script (**réalisé**).
+- l'exploitation courante : points de contrôle, exports, restauration, mises à jour, contrôle par script (**réalisé**) ;
+- les tests automatisés du code et de la plateforme (**réalisé**).
 
 ## Architecture
 ![Architecture de la plateforme](docs/img/architecture.svg)
@@ -29,6 +30,7 @@ Périmètre de la v1 :
 | Inventaire des VM | État voulu de chaque VM : image, VLAN, adresse, mémoire, disque de données, registre | Fichier de données PowerShell (PSD1) | `inventory/kerlab-vms.psd1` |
 | Déploiement | Création, contrôle et correction des VM selon l'inventaire | `New-KerlabVM.ps1`, cloud-init (NoCloud), `unattend.xml`, PowerShell Direct | Dépôt `scripts/` |
 | Contrôle d'exploitation | Points de contrôle oubliés, âge des exports, expiration des évaluations, surallocation des disques | `Test-KerlabOperations.ps1`, lecture seule | Dépôt `scripts/` |
+| Tests | Validité du code et de l'inventaire ; conformité de la plateforme en service | Pester 6.3.0, `Invoke-KerlabTest.ps1` | Dépôt `tests/` |
 | VM Linux (standard) | Serveurs Linux de Kerlab | Ubuntu Server 26.04 LTS, génération 2, Secure Boot, VHDX dynamique, mémoire dynamique, accès SSH par clé | `C:\Hyper-V\VMs\KER-<RÔLE><NN>\` |
 | VM Windows (standard) | Serveurs Windows de Kerlab | Windows Server 2025 Standard Core, génération 2, Secure Boot, mémoire statique, disque de données séparé | `C:\Hyper-V\VMs\KER-<RÔLE><NN>\` |
 
@@ -58,6 +60,7 @@ Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont
 - Export à chaud d'un serveur Windows (16,4 Go en 2 min 48 s) et restauration prouvée sur une copie isolée du réseau (import en 4 min 10 s, données relues).
 - Mise à jour d'un serveur Linux avec retour arrière prêt : nouveau noyau, services et intégration Hyper-V vérifiés avant la suppression du point de contrôle.
 - Script de contrôle de l'exploitation, en lecture seule, qui distingue un écart (code `1`) d'un contrôle impossible (code `2`) ; vérifié sous PowerShell 5.1 et 7.6 et sur un écart provoqué.
+- Tests Pester en deux familles : 30 tests du code, sans Hyper-V (dont neuf inventaires invalides, chacun avec une seule erreur), et 8 tests de la plateforme en lecture seule ; chacune des neuf protections correspondantes a été retirée une fois pour vérifier que son test échoue. Une dérive provoquée sur une VM a été détectée, corrigée par le script de déploiement, puis vérifiée par une nouvelle exécution.
 - Normalisation du dépôt : fins de ligne (`.gitattributes`), encodage UTF-8 avec BOM pour PowerShell (`.editorconfig`, `.vscode/settings.json`), PowerShell 7.6 LTS épinglé sur le poste d'administration.
 
 ## Compétences mises en œuvre
@@ -66,7 +69,7 @@ Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont
 - **Systèmes Linux :** installation d'Ubuntu Server, préparation d'une image (`machine-id`, clés d'hôte), `cloud-init`, pilotes Hyper-V du noyau, configuration réseau avec netplan, espaces de noms réseau, administration en SSH.
 - **Systèmes Windows :** Windows Server 2025 Core, Sysprep, fichier de réponses `unattend.xml`, PowerShell Direct, licences d'évaluation et activation, fonctionnalités optionnelles, CIM, services, gestion du stockage, cycle de support des versions.
 - **Sécurité :** sécurité de niveau 2 (usurpation MAC, DHCP et routeurs pirates, limites face à l'empoisonnement ARP), moindre privilège, ACL NTFS par SID, jeton filtré et élévation, détection et correction d'une dérive de configuration, chaîne de confiance (signature GPG, empreintes, Secure Boot), comptes virtuels des VM.
-- **Automatisation :** PowerShell compatible 5.1 et 7, inventaire déclaratif (état voulu), contrôles de conformité renvoyant des objets et un code de sortie, scripts idempotents avec `-WhatIf` et confirmation, annulation sur échec, aide intégrée.
+- **Automatisation :** PowerShell compatible 5.1 et 7, inventaire déclaratif (état voulu), contrôles de conformité renvoyant des objets et un code de sortie, scripts idempotents avec `-WhatIf` et confirmation, annulation sur échec, aide intégrée, tests automatisés avec Pester.
 - **Exploitation :** relevés avant et après, sauvegarde avant modification, retour arrière, points de contrôle de production (VSS), export et restauration testée, délais de reprise mesurés, gestion des mises à jour, mesure des ressources et de la surallocation, runbooks, décisions tracées par ADR.
 
 ## Choix techniques
@@ -81,11 +84,25 @@ Les données chaudes sont sur le disque rapide ; les exports et sauvegardes sont
 | Images de référence | Copies complètes d'images généralisées, une source par système conservée hors service | [ADR-007](docs/decisions/ADR-007-images-de-reference.md) |
 | Déploiement des VM | Inventaire PSD1, écarts corrigés ou signalés, arrêt seulement autorisé, aucun secret stocké | [ADR-008](docs/decisions/ADR-008-deploiement-par-inventaire.md) |
 | Protection des VM | Points de contrôle de production, export des seules VM qui ne se reconstruisent pas, règle par VM dans l'inventaire | [ADR-009](docs/decisions/ADR-009-protection-des-vm.md) |
+| Tests | Pester 6.3.0, tests du code séparés des tests de la plateforme, une seule commande | [ADR-010](docs/decisions/ADR-010-strategie-de-tests.md) |
 | Adressage | Un /24 par VLAN, troisième octet = VLAN | [Plan d'adressage](docs/plan-adressage.md) |
 | Nommage | VM `KER-<RÔLE><NN>`, nom d'hôte en minuscules, comptes d'administration nominatifs | [Conventions](docs/conventions-nommage.md) |
 
 ## Validation
-Depuis la racine du dépôt, dans une session élevée :
+Pester 6.3.0 s'installe une fois, depuis une session élevée de Windows PowerShell 5.1, et sert aussi à PowerShell 7 :
+```powershell
+Install-Module Pester -RequiredVersion 6.3.0 -Scope AllUsers -Force -SkipPublisherCheck
+```
+
+Depuis la racine du dépôt :
+```powershell
+.\tests\Invoke-KerlabTest.ps1 ; $LASTEXITCODE                   # code et inventaire, sans Hyper-V
+.\tests\Invoke-KerlabTest.ps1 -Scope Platform ; $LASTEXITCODE   # plateforme : session élevée, VM démarrées
+```
+**Résultat attendu :** 30 tests réussis pour le code, 8 pour la plateforme, et le code de sortie `0`. Le code `1` signale un échec, le code `2` des tests impossibles. Les tests ne modifient rien.
+
+### Contrôles détaillés
+Les tests de la plateforme s'appuient sur quatre scripts, utilisables séparément dans une session élevée. L'hôte :
 ```powershell
 .\scripts\Test-KerlabHost.ps1 ; $LASTEXITCODE
 ```
@@ -135,11 +152,12 @@ Une image de référence se valide sur un clone, selon la section « Vérificati
 ```
 hyperv-lab-platform/
 ├── README.md
+├── CHANGELOG.md
 ├── LICENSE
 ├── docs/
 │   ├── conventions-nommage.md
 │   ├── plan-adressage.md
-│   ├── decisions/       # ADR-001 à ADR-009
+│   ├── decisions/       # ADR-001 à ADR-010
 │   ├── img/             # schéma d'architecture
 │   └── runbooks/        # installation de l'hôte, réseau virtuel, images de référence, déploiement, maintenance, export et remplacement des VM, création d'une VM Linux, dépannage des ACL
 ├── inventory/
@@ -150,6 +168,11 @@ hyperv-lab-platform/
 │   ├── Set-KerlabNetwork.ps1
 │   ├── Test-KerlabHost.ps1
 │   └── Test-KerlabOperations.ps1
+├── tests/
+│   ├── Invoke-KerlabTest.ps1       # commande unique
+│   ├── New-KerlabVM.Tests.ps1      # inventaires valides et invalides
+│   ├── Platform.Tests.ps1          # hôte, réseau, VM et exploitation
+│   └── Repository.Tests.ps1        # syntaxe, encodage, fins de ligne
 ├── .vscode/settings.json
 ├── .editorconfig
 ├── .gitattributes
@@ -170,7 +193,7 @@ Le lab reproduit les pratiques de production quand elles coûtent peu. Les écar
 | Un seul administrateur : durcissement NTFS surtout préventif | Plusieurs administrateurs, groupes dédiés, modèle en tiers |
 | Chiffrement BitLocker de l'hôte non vérifié | Volumes chiffrés, clés de récupération sous séquestre |
 | Contrôle de conformité lancé à la main | Contrôle planifié et remonté dans la supervision |
-| Pas d'intégration continue sur les scripts | Analyse statique (PSScriptAnalyzer) et tests à chaque modification |
+| Tests lancés à la main, sans analyse statique | Intégration continue : tests et analyse statique (PSScriptAnalyzer) à chaque modification |
 | Disques dynamiques pour toutes les VM, surallocation surveillée | Disques fixes pour les charges sensibles (bases de données, contrôleurs de domaine sur un stockage peu supervisé), alertes de capacité |
 | L'hôte sert de passerelle et de NAT pour le VLAN des serveurs | Pare-feu dédié, passerelle de chaque VLAN (à venir avec le projet réseau) |
 | Pas de routage ni de filtrage entre VLAN ; seul le VLAN 10 sort vers Internet | Pare-feu entre VLAN, règles par flux |
@@ -186,7 +209,7 @@ Le lab reproduit les pratiques de production quand elles coûtent peu. Les écar
 | Contrôle de conformité des VM lancé à la main | Exécution planifiée sans `-Force`, écarts remontés dans la supervision, corrections dans une fenêtre de maintenance |
 
 ## Limites et évolutions
-- **v1 (en cours) :** tests Pester, publication de la version.
+- **v1 (publiée) :** plateforme sur un hôte, déployée, contrôlée et testée par du code. Restent à éprouver : le remplacement d'un serveur d'évaluation et la restauration en place.
 - **v2 :** cluster de basculement Hyper-V imbriqué (deux hôtes, cible iSCSI, Live Migration).
 - **v3 :** images reproductibles construites avec Packer.
 
